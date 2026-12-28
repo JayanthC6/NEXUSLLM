@@ -1,24 +1,95 @@
+import logging
+
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.chat import router as chat_router
+from app.api.analytics import router as analytics_router
+
+from app.core.database import close_database
+from app.core.redis_client import redis_client
 
 
-app = FastAPI(
-    title="NexusLLM",
-    description="Intelligent LLM Gateway with Smart Fallbacks",
-    version="0.1.0"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 )
 
 
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("NexusLLM gateway starting")
+
+    try:
+
+        yield
+
+    finally:
+
+        logger.info("Closing NexusLLM resources")
+
+        try:
+
+            await redis_client.aclose()
+
+        finally:
+
+            await close_database()
+
+        logger.info("NexusLLM shutdown completed")
+
+
+app = FastAPI(
+
+    title="NexusLLM",
+
+    description="Intelligent LLM Gateway with Smart Fallbacks",
+
+    version="0.1.0",
+
+    lifespan=lifespan
+)
+
+
+# Local React frontend access
+app.add_middleware(
+
+    CORSMiddleware,
+
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+
+    allow_credentials=False,
+
+    allow_methods=["GET", "POST"],
+
+    allow_headers=["Content-Type", "Authorization"]
+)
+
+
+# Register API routers
 app.include_router(chat_router)
+
+app.include_router(analytics_router)
 
 
 @app.get("/")
 async def root():
 
     return {
+
         "service": "NexusLLM",
+
         "version": "0.1.0",
+
         "message": "LLM Gateway is running"
     }
 
@@ -27,5 +98,6 @@ async def root():
 async def health_check():
 
     return {
+
         "status": "healthy"
     }

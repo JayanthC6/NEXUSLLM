@@ -1,18 +1,23 @@
+import time
 import httpx
-
-from fastapi import APIRouter, HTTPException
-
-from app.schemas.chat import GatewayRequest, ChatResponse
-from app.services.gateway import gateway_service
-from app.services.metrics import metrics_service
-
-from app.core.exceptions import AllProvidersFailedError
 import logging
 
+from fastapi import APIRouter, HTTPException, Request
+
+from app.core.config import settings
+from app.core.exceptions import AllProvidersFailedError
+
+from app.schemas.chat import GatewayRequest, ChatResponse
+
+from app.services.gateway import gateway_service
+from app.services.metrics import metrics_service
+from app.services.circuit_breaker import circuit_breaker_service
+from app.services.cache import cache_service
+from app.services.rate_limiter import rate_limiter
+from app.services.request_logger import request_logger
+
+
 logger = logging.getLogger(__name__)
-from app.services.circuit_breaker import (
-    circuit_breaker_service
-)
 
 
 router = APIRouter(
@@ -22,27 +27,118 @@ router = APIRouter(
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: GatewayRequest):
+async def chat(
+    request: GatewayRequest,
+    http_request: Request
+):
+
+    start_time = time.perf_counter()
+
+    response = None
+    status_code = 500
+    error_type = None
+    attempted_providers = []
 
     try:
 
-        return await gateway_service.generate(
+        # Step 1: Rate limiting
+        await rate_limiter.check_limit(http_request)
+
+        cache_key = None
+
+        # Step 2: Cache lookup
+        if (
+            settings.CACHE_ENABLED
+            and request.use_cache
+            and request.provider != "auto"
+        ):
+
+            cache_key = cache_service.generate_key(request)
+
+            cached_response = await cache_service.get(cache_key)
+
+            if cached_response is not None:
+
+                cache_service.record_hit()
+
+                response = cached_response
+
+                response.gateway_latency_ms = round(
+                    (time.perf_counter() - start_time) * 1000,
+                    2
+                )
+
+                status_code = 200
+
+                logger.info("Cache HIT")
+
+                return response
+
+            cache_service.record_miss()
+
+            logger.info("Cache MISS")
+
+        else:
+
+            cache_service.record_bypass()
+
+        # Step 3: Execute gateway
+        response = await gateway_service.generate(
             provider_name=request.provider,
             request=request
         )
 
+        # Step 4: Store response in cache
+        if cache_key is not None:
+
+            await cache_service.set(
+                cache_key,
+                response
+            )
+
+        response.gateway_latency_ms = round(
+            (time.perf_counter() - start_time) * 1000,
+            2
+        )
+
+        status_code = 200
+
+        return response
+
+    except HTTPException as error:
+
+        status_code = error.status_code
+
+        if status_code == 429:
+            error_type = "RateLimitExceeded"
+
+        elif status_code == 503:
+            error_type = "RateLimiterUnavailable"
+
+        else:
+            error_type = "HTTPException"
+
+        raise
+
     except AllProvidersFailedError as error:
+
+        status_code = 503
+        error_type = "AllProvidersFailed"
+
+        attempted_providers = error.attempted_providers
 
         raise HTTPException(
             status_code=503,
             detail={
                 "message": "All available provider attempts failed",
-                "attempted_providers":
-                    error.attempted_providers
+                "attempted_providers": attempted_providers
             }
         )
 
     except (TimeoutError, httpx.TimeoutException):
+
+        status_code = 504
+        error_type = "GatewayTimeout"
 
         raise HTTPException(
             status_code=504,
@@ -51,14 +147,21 @@ async def chat(request: GatewayRequest):
 
     except httpx.HTTPStatusError as error:
 
-        status = error.response.status_code
+        provider_status = error.response.status_code
+
+        status_code = 503 if provider_status == 503 else 502
+
+        error_type = f"ProviderHTTP{provider_status}"
 
         raise HTTPException(
-            status_code=503 if status == 503 else 502,
-            detail=f"LLM provider returned HTTP {status}"
+            status_code=status_code,
+            detail=f"LLM provider returned HTTP {provider_status}"
         )
 
     except httpx.RequestError:
+
+        status_code = 502
+        error_type = "ProviderConnectionError"
 
         raise HTTPException(
             status_code=502,
@@ -66,11 +169,52 @@ async def chat(request: GatewayRequest):
         )
 
     except ValueError:
-        logger.exception("Gateway response processing failed")
+
+        status_code = 502
+        error_type = "InvalidProviderResponse"
+
+        logger.exception(
+            "Gateway response processing failed"
+        )
 
         raise HTTPException(
             status_code=502,
             detail="Invalid provider response"
+        )
+
+    except Exception:
+
+        status_code = 500
+        error_type = "InternalServerError"
+
+        logger.exception(
+            "Unexpected gateway failure"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Internal gateway error"
+        )
+
+    finally:
+
+        gateway_latency_ms = (
+            response.gateway_latency_ms
+            if response is not None
+            and response.gateway_latency_ms is not None
+            else round(
+                (time.perf_counter() - start_time) * 1000,
+                2
+            )
+        )
+
+        await request_logger.log_request(
+            requested_provider=request.provider,
+            status_code=status_code,
+            gateway_latency_ms=gateway_latency_ms,
+            response=response,
+            error_type=error_type,
+            attempted_providers=attempted_providers
         )
 
 
@@ -78,8 +222,7 @@ async def chat(request: GatewayRequest):
 async def get_providers():
 
     return {
-        "providers":
-            gateway_service.get_available_providers()
+        "providers": gateway_service.get_available_providers()
     }
 
 
@@ -87,8 +230,9 @@ async def get_providers():
 async def get_metrics():
 
     return {
-        "providers":
-            metrics_service.get_all_metrics()
+        "providers": metrics_service.get_all_metrics(),
+        "cache": cache_service.get_metrics(),
+        "rate_limiting": rate_limiter.get_metrics()
     }
 
 
@@ -100,6 +244,5 @@ async def get_circuits():
         circuit_breaker_service.get_breaker(name)
 
     return {
-        "circuits":
-            circuit_breaker_service.get_all_states()
+        "circuits": circuit_breaker_service.get_all_states()
     }

@@ -24,6 +24,7 @@ class GatewayRequest(ChatRequest):
     provider: Literal[
         "auto", "gemini", "groq"
     ] = "auto"
+    use_cache:bool=False
 
 
 class ChatResponse(BaseModel):
@@ -34,6 +35,7 @@ class ChatResponse(BaseModel):
     latency_ms: float
 
     fallback_used: bool = False
+    cache_hit:bool=False
 
     attempted_providers: list[str] = Field(
         default_factory=list
