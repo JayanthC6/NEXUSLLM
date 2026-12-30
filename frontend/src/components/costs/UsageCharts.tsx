@@ -1,6 +1,6 @@
 import type { TimeseriesBucket } from '../../types/timeseries'
 import { number } from '../../utils/formatters'
-import { numericCost, recordedCost } from '../../utils/recordedCost'
+import { useCurrency } from '../../context/currency-context'
 
 const WIDTH = 600
 const HEIGHT = 232
@@ -24,20 +24,19 @@ function makeAxis(maximum: number, integer: boolean) {
 }
 
 const dayLabel = (timestamp: string | number) => new Date(timestamp).toISOString().slice(0, 10)
-const chartCostLabel = (value: number, currency?: string) => {
-  if (value === 0) return currency === 'USD' ? '$0' : '0'
+const chartCostLabel = (value: number) => {
+  if (value === 0) return '0'
   const amount = value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 10 })
-  const label = amount === '0' ? value.toExponential(1) : amount
-  return currency === 'USD' ? '$' + label : label
+  return amount === '0' || amount.length > 12 ? value.toExponential(2) : amount
 }
 
-function UsageBarChart({ rows, metric, currency }: {
+function UsageBarChart({ rows, metric }: {
   rows: TimeseriesBucket[]
   metric: 'tokens' | 'cost'
-  currency?: string
 }) {
+  const { currency, formatCost, convertCost } = useCurrency()
   const costChart = metric === 'cost'
-  const values = rows.map(row => costChart ? numericCost(row.estimated_cost) : row.total_tokens)
+  const values = rows.map(row => costChart ? convertCost(row.estimated_cost) : row.total_tokens)
   const measured = values.filter((value): value is number => value !== null)
   if (!measured.length) {
     return <div className="usage-chart-empty">No recorded costs in this range.</div>
@@ -54,13 +53,13 @@ function UsageBarChart({ rows, metric, currency }: {
   const barWidth = Math.min(38, Math.max(0.8, slotWidth * 0.65))
   return (
     <svg viewBox={'0 0 ' + WIDTH + ' ' + HEIGHT} className="usage-chart"
-      role="img" aria-label={costChart ? 'Recorded estimated cost by UTC day' : 'Recorded tokens by UTC day'}>
+      role="img" aria-label={costChart ? `Recorded estimated cost in ${currency} by UTC day` : 'Recorded tokens by UTC day'}>
       <g className="usage-chart-grid">
         {axis.ticks.map(value => {
           const y = BASE - value / axis.top * PLOT_H
           return <g key={value}>
             <line x1={LEFT} y1={y} x2={WIDTH - RIGHT} y2={y} />
-            <text x={LEFT - 8} y={y + 4} textAnchor="end">{costChart ? chartCostLabel(value, currency) : number(value)}</text>
+            <text x={LEFT - 8} y={y + 4} textAnchor="end">{costChart ? chartCostLabel(value) : number(value)}</text>
           </g>
         })}
         {tickIndices.map(index => {
@@ -75,7 +74,7 @@ function UsageBarChart({ rows, metric, currency }: {
         const height = value / axis.top * PLOT_H
         const center = x(Date.parse(row.timestamp))
         return <g key={row.timestamp}>
-          <title>{dayLabel(row.timestamp)}: {costChart ? recordedCost(row.estimated_cost, currency) : number(row.total_tokens) + ' recorded tokens'}</title>
+          <title>{dayLabel(row.timestamp)}: {costChart ? formatCost(row.estimated_cost) : number(row.total_tokens) + ' recorded tokens'}</title>
           {height > 0 ?
             <rect x={center - barWidth / 2} y={BASE - height} width={barWidth} height={height} rx={1.5}
               fill={costChart ? 'var(--success)' : 'var(--accent)'} />
@@ -87,33 +86,34 @@ function UsageBarChart({ rows, metric, currency }: {
   )
 }
 
-export function UsageCharts({ rows, currency }: { rows: TimeseriesBucket[]; currency?: string }) {
+export function UsageCharts({ rows }: { rows: TimeseriesBucket[] }) {
+  const { currency, formatCost } = useCurrency()
   if (!rows.length) return null
   return (
     <>
       <div className="usage-charts">
         <section className="panel usage-chart-panel" aria-labelledby="tokens-chart-heading">
           <div className="usage-chart-heading"><h2 id="tokens-chart-heading">Token usage over time</h2><span>Daily</span></div>
-          <UsageBarChart rows={rows} metric="tokens" currency={currency} />
+          <UsageBarChart rows={rows} metric="tokens" />
         </section>
         <section className="panel usage-chart-panel" aria-labelledby="cost-chart-heading">
-          <div className="usage-chart-heading"><h2 id="cost-chart-heading">Cost over time</h2><span>{currency ?? 'Reported units'} · Daily</span></div>
-          <UsageBarChart rows={rows} metric="cost" currency={currency} />
+          <div className="usage-chart-heading"><h2 id="cost-chart-heading">Cost over time</h2><span>{currency} · Daily</span></div>
+          <UsageBarChart rows={rows} metric="cost" />
         </section>
       </div>
       <details className="panel usage-buckets">
-        <summary>View exact daily values ({number(rows.length)} recorded buckets)</summary>
+        <summary>View recorded daily values ({number(rows.length)} recorded buckets)</summary>
         <div className="table-scroll">
           <table className="usage-table usage-bucket-table">
             <thead><tr><th scope="col">Date (UTC)</th><th scope="col">Requests</th>
-              <th scope="col">Recorded tokens</th><th scope="col">Cache hits</th><th scope="col">Estimated cost</th></tr></thead>
+              <th scope="col">Recorded tokens</th><th scope="col">Cache hits</th><th scope="col">Estimated cost ({currency})</th></tr></thead>
             <tbody>{rows.map(row => (
               <tr key={row.timestamp}>
                 <td className="mono">{dayLabel(row.timestamp)}</td>
                 <td className="mono">{number(row.total_requests)}</td>
                 <td className="mono">{number(row.total_tokens)}</td>
                 <td className="mono">{number(row.cache_hits)}</td>
-                <td className="mono">{recordedCost(row.estimated_cost, currency)}</td>
+                <td className="mono">{formatCost(row.estimated_cost)}</td>
               </tr>
             ))}</tbody>
           </table>

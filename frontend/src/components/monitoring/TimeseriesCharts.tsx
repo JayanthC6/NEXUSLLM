@@ -1,5 +1,6 @@
 import type { TimeseriesBucket, TimeseriesInterval } from '../../types/timeseries'
-import { cost, latency, number } from '../../utils/formatters'
+import { useCurrency } from '../../context/currency-context'
+import { latency, number } from '../../utils/formatters'
 
 const WIDTH = 600
 const HEIGHT = 220
@@ -125,6 +126,7 @@ function LatencyChart({ rows, interval }: { rows: TimeseriesBucket[]; interval: 
 }
 
 export function TimeseriesCharts({ rows, interval }: { rows: TimeseriesBucket[]; interval: TimeseriesInterval }) {
+  const { currency, formatCost } = useCurrency()
   if (!rows.length) return null
   return (
     <>
@@ -152,7 +154,7 @@ export function TimeseriesCharts({ rows, interval }: { rows: TimeseriesBucket[];
             <thead><tr>
               <th scope="col">Timestamp (UTC)</th><th scope="col">Requests</th><th scope="col">Successful</th>
               <th scope="col">Failed</th><th scope="col">Cache hits</th><th scope="col">Average latency</th>
-              <th scope="col">Tokens</th><th scope="col">Estimated cost</th>
+              <th scope="col">Tokens</th><th scope="col">Estimated cost ({currency})</th>
             </tr></thead>
             <tbody>{rows.map(row => (
               <tr key={row.timestamp}>
@@ -163,7 +165,7 @@ export function TimeseriesCharts({ rows, interval }: { rows: TimeseriesBucket[];
                 <td className="mono">{number(row.cache_hits)}</td>
                 <td className="mono">{latency(row.average_latency_ms)}</td>
                 <td className="mono">{number(row.total_tokens)}</td>
-                <td className="mono">{cost(row.estimated_cost)}</td>
+                <td className="mono">{formatCost(row.estimated_cost)}</td>
               </tr>
             ))}</tbody>
           </table>

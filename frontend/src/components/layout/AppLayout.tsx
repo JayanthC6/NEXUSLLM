@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
+import { useCurrency } from '../../context/currency-context'
 import { useQuery } from '@tanstack/react-query'
 import { Menu } from 'lucide-react'
 import { gatewayApi } from '../../api/gateway'
@@ -8,6 +9,10 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 
 export function AppLayout() {
   const [open, setOpen] = useState(false)
+  const location = useLocation()
+  const fx = useCurrency()
+  const costPage = ['/', '/providers', '/monitoring', '/requests', '/costs'].includes(location.pathname)
+  const showNotice = costPage && fx.preferred !== 'USD'
   const info = useQuery({ queryKey: ['gateway-info'], queryFn: ({ signal }) => gatewayApi.info(signal), staleTime: 60000 })
   const health = useQuery({ queryKey: ['health'], queryFn: ({ signal }) => gatewayApi.health(signal), refetchInterval: 10000 })
   return (
@@ -20,6 +25,17 @@ export function AppLayout() {
           <strong>NexusLLM</strong>
           <ThemeSwitcher />
         </div>
+        {showNotice && (
+          <div className={'currency-notice' + (fx.status === 'unavailable' ? ' warning' : '')} role="status">
+            <span>{fx.status === 'ready'
+              ? `Estimated costs in ${fx.currency} · ECB reference rate dated ${fx.date}. Historical amounts use this rate, not transaction-date rates.`
+              : fx.status === 'loading'
+                ? `Loading ${fx.preferred} reference rate. Showing USD for now.`
+                : `${fx.preferred} reference rate unavailable. Showing original USD costs.`}
+            </span>
+            {fx.status === 'unavailable' && <button type="button" className="text-link" onClick={fx.refresh}>Retry rate</button>}
+          </div>
+        )}
         <Outlet />
       </main>
     </div>

@@ -9,18 +9,20 @@ import { ThemeSwitcher } from '../components/layout/ThemeSwitcher'
 import { EmptyState, ErrorState, LoadingState } from '../components/common/PanelState'
 import { RequestDetails, NoRequestSelected, RequestStatus, RequestCache } from '../components/requests/RequestDetails'
 import { formatUtc, providerLabel, tokenCount } from '../utils/requestFormatters'
-import { cost, latency, number, utcTime } from '../utils/formatters'
+import { useCurrency } from '../context/currency-context'
+import { latency, number, utcTime } from '../utils/formatters'
 import './request-logs.css'
 
 const defaults: RequestLogFilters = { days: 7, provider: '', statusCode: null, page: 1, pageSize: 20 }
 
 function LogsTable({ rows, selectedId, onSelect }: { rows: RequestRecord[]; selectedId?: string; onSelect: (id: string) => void }) {
+  const { currency, formatCost } = useCurrency()
   return <div className="table-scroll">
     <table className="logs-table">
       <thead><tr>
         <th scope="col">Time (UTC)</th><th scope="col">Request ID</th><th scope="col">Provider</th>
         <th scope="col">Model</th><th scope="col">Status</th><th scope="col">Latency</th>
-        <th scope="col">Cache</th><th scope="col">Retries</th><th scope="col">Tokens</th><th scope="col">Cost</th>
+        <th scope="col">Cache</th><th scope="col">Retries</th><th scope="col">Tokens</th><th scope="col">Cost ({currency})</th>
       </tr></thead>
       <tbody>{rows.map(request => (
         <tr key={request.id} className={request.id === selectedId ? 'logs-selected' : ''} onClick={() => onSelect(request.id)}>
@@ -41,7 +43,7 @@ function LogsTable({ rows, selectedId, onSelect }: { rows: RequestRecord[]; sele
           <td><RequestCache request={request} /></td>
           <td className="mono logs-numeric">{number(request.retry_count)}</td>
           <td className="mono logs-numeric">{tokenCount(request.total_tokens)}</td>
-          <td className="mono logs-numeric" title={request.estimated_cost ?? 'No cost recorded'}>{cost(request.estimated_cost)}</td>
+          <td className="mono logs-numeric" title={request.estimated_cost == null ? 'No cost recorded' : 'Original USD: ' + request.estimated_cost}>{formatCost(request.estimated_cost)}</td>
         </tr>
       ))}</tbody>
     </table>

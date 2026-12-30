@@ -10,10 +10,11 @@ import { UsageCharts } from '../components/costs/UsageCharts'
 import type { CostSummaryResponse } from '../types/costs'
 import type { ProviderAnalyticsRow } from '../types/providerAnalytics'
 import { number, percent, providerName } from '../utils/formatters'
-import { recordedCost } from '../utils/recordedCost'
+import { useCurrency } from '../context/currency-context'
 import './cost-usage.css'
 
 function CostSummary({ summary }: { summary: CostSummaryResponse }) {
+  const { currency, formatCost } = useCurrency()
   const coverage = summary.total_requests > 0 ? summary.cost_recorded_requests / summary.total_requests * 100 : null
   const covered = coverage === null ? 0 : Math.min(100, Math.max(0, coverage))
   return (
@@ -21,10 +22,10 @@ function CostSummary({ summary }: { summary: CostSummaryResponse }) {
       <div className="panel usage-summary">
         <div className="usage-summary-cell">
           <span>Recorded estimated cost</span>
-          <strong className="mono" title={summary.total_estimated_cost ?? undefined}>
-            {summary.cost_recorded_requests > 0 ? recordedCost(summary.total_estimated_cost, summary.currency) : '—'}
+          <strong className="mono" title={summary.total_estimated_cost == null ? undefined : 'Original USD: ' + summary.total_estimated_cost}>
+            {summary.cost_recorded_requests > 0 ? formatCost(summary.total_estimated_cost) : '—'}
           </strong>
-          <small>{summary.currency} · Estimate only</small>
+          <small>{currency} · Estimate only</small>
         </div>
         <div className="usage-summary-cell">
           <span>Recorded tokens</span>
@@ -61,14 +62,15 @@ function CostSummary({ summary }: { summary: CostSummaryResponse }) {
   )
 }
 
-function ProviderCosts({ rows, currency }: { rows: ProviderAnalyticsRow[]; currency?: string }) {
+function ProviderCosts({ rows }: { rows: ProviderAnalyticsRow[] }) {
+  const { currency, formatCost } = useCurrency()
   return (
     <section className="panel usage-provider-panel" aria-label="Provider cost breakdown">
       <div className="table-scroll">
         <table className="usage-table usage-provider-table">
           <thead><tr><th scope="col">Provider</th><th scope="col">Requests</th>
             <th scope="col">Recorded tokens</th><th scope="col">Cost records</th>
-            <th scope="col">Cache hits</th><th scope="col">Estimated cost</th></tr></thead>
+            <th scope="col">Cache hits</th><th scope="col">Estimated cost ({currency})</th></tr></thead>
           <tbody>{rows.map(row => (
             <tr key={row.provider}>
               <td>{providerName(row.provider)}</td>
@@ -76,8 +78,8 @@ function ProviderCosts({ rows, currency }: { rows: ProviderAnalyticsRow[]; curre
               <td className="mono">{number(row.total_tokens)}</td>
               <td className="mono">{number(row.cost_recorded_requests)} / {number(row.total_requests)}</td>
               <td className="mono">{number(row.cache_hits)}</td>
-              <td className="mono" title={row.total_estimated_cost ?? 'Unknown cost'}>
-                {row.cost_recorded_requests > 0 ? recordedCost(row.total_estimated_cost, currency) : '—'}
+              <td className="mono" title={row.total_estimated_cost == null ? 'Unknown cost' : 'Original USD: ' + row.total_estimated_cost}>
+                {row.cost_recorded_requests > 0 ? formatCost(row.total_estimated_cost) : '—'}
               </td>
             </tr>
           ))}</tbody>
@@ -108,7 +110,6 @@ export default function CostUsage() {
   const queries = [summary, providers, timeseries]
   const refreshing = queries.some(query => query.isFetching)
   const refresh = () => { void Promise.all(queries.map(query => query.refetch())) }
-  const currency = summary.isError ? undefined : summary.data?.currency
   const pricingNote = summary.isError ? undefined : summary.data?.pricing_note
 
   return (
@@ -140,16 +141,16 @@ export default function CostUsage() {
       {providers.isError ? <div className="panel"><ErrorState error={providers.error} retry={() => { void providers.refetch() }} /></div>
         : providers.isPending ? <div className="panel"><LoadingState label="Loading provider cost breakdown…" /></div>
         : providers.data.length === 0 ? <div className="panel"><EmptyState label="No provider cost or usage records for this range." /></div>
-        : <ProviderCosts rows={providers.data} currency={currency} />}
+        : <ProviderCosts rows={providers.data} />}
 
       {timeseries.isError ? <div className="panel"><ErrorState error={timeseries.error} retry={() => { void timeseries.refetch() }} /></div>
         : timeseries.isPending ? <div className="panel"><LoadingState label="Loading historical cost and usage…" /></div>
         : timeseries.data.length === 0 ? <div className="panel"><EmptyState label="No daily usage records for this range." /></div>
-        : <UsageCharts rows={timeseries.data} currency={currency} />}
+        : <UsageCharts rows={timeseries.data} />}
 
       <div className="usage-pricing-note">
         <Info size={16} aria-hidden="true" />
-        <p>{pricingNote ?? 'Recorded estimates only. Not provider billing.'}{!currency && ' Currency is unavailable until the cost summary loads.'}</p>
+        <p>{pricingNote ?? 'Recorded estimates only. Not provider billing.'}</p>
       </div>
     </div>
   )

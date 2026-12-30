@@ -10,7 +10,8 @@ import { ThemeSwitcher } from '../components/layout/ThemeSwitcher'
 import { ErrorState, EmptyState, LoadingState } from '../components/common/PanelState'
 import type { CircuitInfo, LiveProviderMetrics, RequestRecord } from '../types/gateway'
 import type { ProviderAnalyticsRow } from '../types/providerAnalytics'
-import { cost, latency, number, percent, providerName } from '../utils/formatters'
+import { useCurrency } from '../context/currency-context'
+import { latency, number, percent, providerName } from '../utils/formatters'
 import './providers.css'
 
 type ProviderColumn = {
@@ -72,6 +73,7 @@ function GroupHeading({ title, count, loading, unavailable }: {
 }
 
 export default function Providers() {
+  const { currency, formatCost } = useCurrency()
   const [days, setDays] = useState(7)
   const registry = useQuery({
     queryKey: ['providers'],
@@ -161,7 +163,7 @@ export default function Providers() {
     { label: 'Cache hits', render: column => count(column.historical?.cache_hits) },
     { label: 'Fallback responses', render: column => count(column.historical?.fallback_requests) },
     { label: 'Recorded tokens', render: column => count(column.historical?.total_tokens) },
-    { label: 'Recorded estimated cost', render: column => cost(column.historical?.total_estimated_cost) },
+    { label: `Recorded estimated cost (${currency})`, render: column => column.historical?.cost_recorded_requests ? formatCost(column.historical.total_estimated_cost) : '—' },
     { label: 'Requests with recorded cost', render: column => count(column.historical?.cost_recorded_requests) },
   ]
 

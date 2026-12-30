@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Check, Copy, ScrollText } from 'lucide-react'
 import type { RequestRecord } from '../../types/gateway'
-import { cost, latency, number, providerName } from '../../utils/formatters'
+import { useCurrency } from '../../context/currency-context'
+import { latency, number, providerName } from '../../utils/formatters'
 
 import { formatUtc, providerLabel, tokenCount } from '../../utils/requestFormatters'
 
@@ -58,6 +59,7 @@ function RequestPath({ request }: { request: RequestRecord }) {
 }
 
 export function RequestDetails({ request }: { request: RequestRecord }) {
+  const { currency, formatCost } = useCurrency()
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   async function copyId() {
     try {
@@ -83,7 +85,7 @@ export function RequestDetails({ request }: { request: RequestRecord }) {
     ['Input tokens', tokenCount(request.input_tokens)],
     ['Output tokens', tokenCount(request.output_tokens)],
     ['Total tokens', tokenCount(request.total_tokens)],
-    ['Estimated cost', cost(request.estimated_cost)],
+    [`Estimated cost (${currency})`, formatCost(request.estimated_cost)],
   ]
 
   return (

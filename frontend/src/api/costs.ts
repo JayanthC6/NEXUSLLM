@@ -5,7 +5,7 @@ export async function fetchCostSummary(days: number, signal?: AbortSignal): Prom
   const { data } = await api.get<CostSummaryResponse>('/api/v1/analytics/costs', {
     params: { days }, signal,
   })
-  if (!data || typeof data.currency !== 'string' || typeof data.pricing_note !== 'string' ||
+  if (!data || data.currency !== 'USD' || typeof data.pricing_note !== 'string' ||
       ![data.total_requests, data.input_tokens, data.output_tokens, data.total_tokens,
         data.cost_recorded_requests, data.cost_unknown_requests, data.cache_hits]
         .every(value => Number.isInteger(value) && value >= 0) ||
