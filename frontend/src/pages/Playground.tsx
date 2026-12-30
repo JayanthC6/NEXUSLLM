@@ -1,0 +1,275 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AlertCircle, Check, ChevronDown, Copy, LoaderCircle, Terminal } from 'lucide-react'
+import { gatewayApi } from '../api/gateway'
+import { chatError, generateChat } from '../api/chat'
+import type { ChatRequest, ChatResult } from '../types/chat'
+import { ThemeSwitcher } from '../components/layout/ThemeSwitcher'
+import { latency, number, providerName } from '../utils/formatters'
+import './playground.css'
+
+const MAX_TOKENS = 4096
+
+const displayTokens = (value: number | null) => value == null ? '—' : number(value)
+const names = (values: string[]) => values.length ? values.map(providerName).join(', ') : 'None'
+
+type Stage = { label: string; tone: 'ok' | 'accent' | 'muted' | 'warning' }
+
+function RequestPath({ result }: { result: ChatResult }) {
+  const { response, request } = result
+  const stages: Stage[] = [{ label: 'Request accepted', tone: 'ok' }]
+  if (response.cache_hit) {
+    stages.push({ label: 'Cache hit', tone: 'ok' })
+  } else {
+    stages.push({
+      label: request.provider === 'auto' ? 'Auto routing: no cache hit'
+        : !request.use_cache ? 'Cache not requested' : 'No cache hit',
+      tone: 'muted',
+    })
+    for (const provider of response.attempted_providers) {
+      stages.push({ label: 'Attempted ' + providerName(provider), tone: 'accent' })
+    }
+    if (response.skipped_providers.length) {
+      stages.push({ label: 'Skipped: ' + names(response.skipped_providers), tone: 'warning' })
+    }
+    if (response.retry_count > 0) {
+      stages.push({ label: 'Retries: ' + response.retry_count, tone: 'warning' })
+    }
+    if (response.fallback_used) {
+      stages.push({ label: 'Fallback used', tone: 'warning' })
+    }
+  }
+  stages.push({ label: 'Success: ' + providerName(response.provider), tone: 'ok' })
+
+  return (
+    <section className="panel playground-panel" aria-labelledby="path-title">
+      <div className="playground-panel-header">
+        <h2 id="path-title">Request path</h2>
+        <span className="mono playground-caption">{stages.length} stages</span>
+      </div>
+      <div className="request-path-grid">
+        {stages.map((stage, index) => (
+          <div className="request-stage mono" key={index}>
+            <span className={'request-stage-dot ' + stage.tone} aria-hidden="true" />
+            <span>{stage.label}</span>
+          </div>
+        ))}
+      </div>
+      <p className="playground-caption path-note">Summary from response metadata; not an event-by-event trace.</p>
+    </section>
+  )
+}
+
+function ResponseDetails({ result }: { result?: ChatResult }) {
+  const response = result?.response
+  const rows = [
+    ['Provider', response ? providerName(response.provider) : '—'],
+    ['Model', response?.model ?? '—'],
+    ['Gateway latency', latency(response?.gateway_latency_ms)],
+    ['Provider latency', latency(response?.latency_ms)],
+    ['Tokens', response ? displayTokens(response.total_tokens) : '—'],
+    ['Input tokens', response ? displayTokens(response.input_tokens) : '—'],
+    ['Output tokens', response ? displayTokens(response.output_tokens) : '—'],
+    ['Cache hit', response ? response.cache_hit ? 'Yes' : 'No' : '—'],
+    ['Fallback', response ? response.fallback_used ? 'Yes' : 'No' : '—'],
+    ['Retries', response ? number(response.retry_count) : '—'],
+    ['Attempted', response ? names(response.attempted_providers) : '—'],
+    ['Skipped', response ? names(response.skipped_providers) : '—'],
+  ]
+
+  return (
+    <section className="panel playground-panel details-panel" aria-labelledby="details-title">
+      <div className="playground-panel-header with-border"><h2 id="details-title">Response details</h2></div>
+      <dl className="response-details">
+        {rows.map(([label, value]) => (
+          <div className="response-detail-row" key={label}>
+            <dt>{label}</dt>
+            <dd className="mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {response?.cache_hit && <p className="playground-caption details-note">Cached responses may not report tokens or provider calls.</p>}
+    </section>
+  )
+}
+
+export default function Playground() {
+  const queryClient = useQueryClient()
+  const [provider, setProvider] = useState('auto')
+  const [temperature, setTemperature] = useState(0.2)
+  const [maxTokens, setMaxTokens] = useState('1024')
+  const [useCache, setUseCache] = useState(false)
+  const [prompt, setPrompt] = useState('')
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+
+  const providers = useQuery({
+    queryKey: ['providers'],
+    queryFn: ({ signal }) => gatewayApi.providers(signal),
+  })
+  const mutation = useMutation({
+    mutationFn: generateChat,
+    retry: false,
+    onSettled: () => {
+      for (const key of ['overview', 'recent-requests', 'circuits', 'live-metrics']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
+    },
+  })
+  const registered = providers.data?.providers ?? []
+  const tokenCount = Number(maxTokens)
+  const validTokens = Number.isInteger(tokenCount) && tokenCount >= 1 && tokenCount <= MAX_TOKENS
+  const validProvider = registered.length > 0 && (provider === 'auto' || registered.includes(provider))
+  const canRun = !mutation.isPending && !providers.isPending && !providers.isError &&
+    validProvider && validTokens && prompt.trim().length > 0
+  const result = mutation.data
+  const failure = mutation.isError ? chatError(mutation.error) : undefined
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canRun) return
+    setCopyState('idle')
+    const request: ChatRequest = {
+      prompt,
+      provider,
+      temperature,
+      max_tokens: tokenCount,
+      use_cache: provider !== 'auto' && useCache,
+    }
+    mutation.mutate(request)
+  }
+
+  function clear() {
+    if (mutation.isPending) return
+    setPrompt('')
+    setCopyState('idle')
+    mutation.reset()
+  }
+
+  async function copyResponse() {
+    if (!result) return
+    try {
+      await navigator.clipboard.writeText(result.response.content)
+      setCopyState('copied')
+    } catch {
+      setCopyState('failed')
+    }
+  }
+
+  return (
+    <div className="playground-page">
+      <header className="page-header">
+        <div>
+          <h1>LLM Playground</h1>
+          <p>Test gateway routing, caching, and model parameters.</p>
+        </div>
+        <div className="desktop-theme"><ThemeSwitcher /></div>
+      </header>
+
+      <form className="playground-layout" onSubmit={submit}>
+        <section className="panel playground-panel settings-panel" aria-labelledby="settings-title">
+          <div className="playground-panel-header with-border"><h2 id="settings-title">Request settings</h2></div>
+          <fieldset className="request-settings" disabled={mutation.isPending}>
+            <div className="playground-field">
+              <label htmlFor="playground-provider">Provider</label>
+              <div className="playground-select-wrap">
+                <select id="playground-provider" value={provider} onChange={event => setProvider(event.target.value)}
+                  disabled={providers.isPending || providers.isError || !registered.length}>
+                  <option value="auto">Auto routing</option>
+                  {provider !== 'auto' && !registered.includes(provider) &&
+                    <option value={provider} disabled>{providerName(provider)} (unavailable)</option>}
+                  {registered.map(name => <option key={name} value={name}>{providerName(name)}</option>)}
+                </select>
+                <ChevronDown size={15} aria-hidden="true" />
+              </div>
+              {providers.isPending && <p className="playground-caption" role="status">Loading providers…</p>}
+              {providers.isError && <p className="playground-error-text" role="alert">Could not load providers. <button type="button" className="text-link" onClick={() => { void providers.refetch() }}>Retry</button></p>}
+              {!providers.isPending && !providers.isError && !registered.length &&
+                <p className="playground-caption">No providers registered.</p>}
+            </div>
+
+            <div className="playground-field">
+              <div className="playground-label-row">
+                <label htmlFor="playground-temperature">Temperature</label>
+                <output htmlFor="playground-temperature" className="mono">{temperature.toFixed(1)}</output>
+              </div>
+              <input id="playground-temperature" className="temperature-range" type="range" min={0} max={1} step={0.1}
+                value={temperature} onChange={event => setTemperature(Number(event.target.value))} />
+              <div className="range-markers mono"><span>0.0</span><span>0.5</span><span>1.0</span></div>
+            </div>
+
+            <div className="playground-field">
+              <label htmlFor="playground-max-tokens">Maximum tokens</label>
+              <input id="playground-max-tokens" className="playground-input mono" type="number" min={1} max={MAX_TOKENS} step={1}
+                required value={maxTokens} aria-invalid={!validTokens} onChange={event => setMaxTokens(event.target.value)} />
+              {!validTokens && <p className="playground-error-text">Enter an integer from 1 to {MAX_TOKENS}.</p>}
+            </div>
+
+            <div className="cache-setting">
+              <div>
+                <label htmlFor="playground-cache">Enable caching</label>
+                <p className="playground-caption">{provider === 'auto' ? 'Choose a provider to use Redis caching.' : 'Look up Redis cache first.'}</p>
+              </div>
+              <button id="playground-cache" type="button" role="switch" aria-checked={provider !== 'auto' && useCache}
+                aria-label="Enable caching" className={'cache-switch' + (provider !== 'auto' && useCache ? ' is-on' : '')}
+                disabled={provider === 'auto'} onClick={() => setUseCache(value => !value)}>
+                <span />
+              </button>
+            </div>
+          </fieldset>
+        </section>
+
+        <div className="playground-center">
+          <section className="panel playground-panel" aria-labelledby="prompt-title">
+            <div className="playground-panel-header">
+              <h2 id="prompt-title">Prompt</h2>
+              <span className="mono playground-caption">POST /api/v1/chat</span>
+            </div>
+            <textarea id="playground-prompt" aria-label="Prompt" placeholder="Enter your prompt here…"
+              value={prompt} onChange={event => setPrompt(event.target.value)} disabled={mutation.isPending} rows={4}
+              className="prompt-input" required />
+            <div className="playground-actions">
+              <button className="button" type="button" disabled={mutation.isPending || (!prompt && !result && !failure)} onClick={clear}>Clear</button>
+              <button className="button playground-primary" type="submit" disabled={!canRun}>
+                {mutation.isPending ? <><LoaderCircle size={15} className="animate-spin" />Generating…</> : 'Generate response'}
+              </button>
+            </div>
+          </section>
+
+          <section className="panel playground-panel" aria-labelledby="response-title">
+            <div className="playground-panel-header with-border">
+              <div className="response-heading">
+                <h2 id="response-title">Response</h2>
+                {result && <span className="status-badge success mono"><i className="status-dot" />{result.status} OK</span>}
+                {failure?.status && <span className="status-badge error mono">{failure.status}</span>}
+              </div>
+              <button type="button" className="button copy-button" disabled={!result?.response.content} onClick={() => { void copyResponse() }}>
+                {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
+                {copyState === 'copied' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            {mutation.isPending ? (
+              <div className="playground-response-state" role="status"><LoaderCircle className="text-accent animate-spin" size={21} /><span>Waiting for the gateway…</span></div>
+            ) : failure ? (
+              <div className="playground-response-error" role="alert"><AlertCircle size={19} /><div>{failure.message}</div></div>
+            ) : result ? (
+              <div className="response-content" aria-live="polite">{result.response.content || 'The gateway returned an empty response.'}</div>
+            ) : (
+              <div className="playground-response-state"><Terminal size={20} /><span>Run a prompt to see the response here.</span></div>
+            )}
+            {copyState === 'failed' && <p className="playground-error-text" role="alert">Clipboard unavailable. Select the response text and copy it manually.</p>}
+          </section>
+
+          {result ? <RequestPath result={result} /> : (
+            <section className="panel playground-panel" aria-labelledby="path-title">
+              <div className="playground-panel-header"><h2 id="path-title">Request path</h2></div>
+              <p className="playground-caption">{failure ? 'The failed response did not include routing metadata.' : 'Routing details appear after a successful request.'}</p>
+            </section>
+          )}
+        </div>
+
+        <ResponseDetails result={result} />
+      </form>
+    </div>
+  )
+}
