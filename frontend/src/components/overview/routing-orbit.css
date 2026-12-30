@@ -1,0 +1,11 @@
+/* SVG handles the movement natively */
+.route-replay-pulse {
+  pointer-events: none;
+}
+
+/* Respect accessibility preferences */
+@media (prefers-reduced-motion: reduce) {
+  .route-replay-pulse {
+    display: none;
+  }
+}
