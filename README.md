@@ -333,4 +333,4 @@ Keep the local backend and infrastructure bound to loopback unless appropriate a
 
 ## Author
 
-Jayanth — [GitHub](https://github.com/JayanthC6)
+Jayanth - [GitHub](https://github.com/JayanthC6)
