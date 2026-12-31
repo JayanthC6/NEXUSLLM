@@ -4,7 +4,10 @@ import logging
 import httpx
 
 from app.core.config import settings
-from app.core.exceptions import AllProvidersFailedError
+from app.core.exceptions import (
+    AllProvidersFailedError,
+    InvalidProviderResponseError
+)
 
 from app.providers.base import BaseProvider
 from app.providers.gemini import GeminiProvider
@@ -186,6 +189,7 @@ class GatewayService:
                     return response
 
                 except (
+                    InvalidProviderResponseError,
                     TimeoutError,
                     httpx.HTTPError
                 ) as error:

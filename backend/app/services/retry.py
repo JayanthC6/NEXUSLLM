@@ -2,6 +2,7 @@ import random
 import httpx
 
 from app.core.config import settings
+from app.core.exceptions import InvalidProviderResponseError
 
 
 class RetryService:
@@ -26,6 +27,7 @@ class RetryService:
         return isinstance(
             error,
             (
+                InvalidProviderResponseError,
                 TimeoutError,
                 httpx.TimeoutException,
                 httpx.NetworkError

@@ -7,3 +7,11 @@ class AllProvidersFailedError(Exception):
         super().__init__(
             "All attempted LLM providers failed"
         )
+
+
+class InvalidProviderResponseError(ValueError):
+    """An upstream provider returned malformed or unusable response data."""
+
+
+class ProviderContentRejectedError(ValueError):
+    """An explicit provider content/filter rejection; do not fail over."""
