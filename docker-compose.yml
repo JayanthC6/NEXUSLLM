@@ -1,17 +1,12 @@
 services:
-
   redis:
     image: redis:7-alpine
     container_name: nexusllm-redis
-
     ports:
       - "127.0.0.1:6389:6379"
-
     restart: unless-stopped
-
     volumes:
       - redis_data:/data
-
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -21,25 +16,50 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: nexusllm-postgres
-
     environment:
       POSTGRES_DB: nexusllm
       POSTGRES_USER: nexusllm_user
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
-
     ports:
       - "127.0.0.1:15433:5432"
-
     restart: unless-stopped
-
     volumes:
       - postgres_data:/var/lib/postgresql/data
-
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nexusllm_user -d nexusllm"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nexusllm-web
+    env_file:
+      - ./backend/.env
+    environment:
+      PORT: "9000"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: nexusllm
+      DB_USER: nexusllm_user
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:5174:9000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
 
 volumes:
   redis_data:
