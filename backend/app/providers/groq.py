@@ -2,6 +2,10 @@ import time
 import httpx
 
 from app.core.config import settings
+from app.core.exceptions import (
+    InvalidProviderResponseError,
+    ProviderContentRejectedError
+)
 from app.providers.base import BaseProvider
 from app.schemas.chat import ChatRequest, ChatResponse
 
@@ -51,36 +55,58 @@ class GroqProvider(BaseProvider):
                 json=payload
             )
 
-            if response.is_error:
-                print("Status Code:", response.status_code)
-                print("Provider Error:", response.text)
-
             response.raise_for_status()
 
         latency_ms = (
             time.perf_counter() - start_time
         ) * 1000
 
-        data = response.json()
+        try:
 
-        choices = data.get("choices", [])
+            data = response.json()
+            if not isinstance(data, dict):
+                raise InvalidProviderResponseError("Groq returned invalid JSON shape")
 
-        if not choices:
-            raise ValueError("Groq returned no choices")
+            choices = data.get("choices")
+            if not isinstance(choices, list) or not choices:
+                raise InvalidProviderResponseError("Groq returned no choices")
 
-        content = choices[0].get("message", {}).get("content")
+            choice = choices[0]
+            if not isinstance(choice, dict):
+                raise InvalidProviderResponseError("Groq returned an invalid choice")
 
-        if not content:
-            raise ValueError("Groq returned an empty response")
+            # Do not bypass an explicit upstream content filter.
+            if choice.get("finish_reason") == "content_filter":
+                raise ProviderContentRejectedError("Groq filtered the response")
 
-        usage = data.get("usage", {})
+            message = choice.get("message")
+            if not isinstance(message, dict):
+                raise InvalidProviderResponseError("Groq returned an invalid message")
+            if message.get("refusal"):
+                raise ProviderContentRejectedError("Groq rejected the request")
 
-        return ChatResponse(
-            provider=self.name,
-            model=model,
-            content=content,
-            latency_ms=round(latency_ms, 2),
-            input_tokens=usage.get("prompt_tokens"),
-            output_tokens=usage.get("completion_tokens"),
-            total_tokens=usage.get("total_tokens")
-        )
+            content = message.get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise InvalidProviderResponseError("Groq returned an empty or invalid response")
+
+            usage = data.get("usage") or {}
+            if not isinstance(usage, dict):
+                raise InvalidProviderResponseError("Groq returned invalid token usage")
+
+            return ChatResponse(
+                provider=self.name,
+                model=model,
+                content=content,
+                latency_ms=round(latency_ms, 2),
+                input_tokens=usage.get("prompt_tokens"),
+                output_tokens=usage.get("completion_tokens"),
+                total_tokens=usage.get("total_tokens")
+            )
+
+        except (InvalidProviderResponseError, ProviderContentRejectedError):
+            raise
+
+        except (ValueError, TypeError, UnicodeError):
+            raise InvalidProviderResponseError(
+                "Groq returned malformed response data"
+            ) from None

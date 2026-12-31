@@ -2,6 +2,10 @@ import time
 import httpx
 
 from app.core.config import settings
+from app.core.exceptions import (
+    InvalidProviderResponseError,
+    ProviderContentRejectedError
+)
 from app.providers.base import BaseProvider
 from app.schemas.chat import ChatRequest, ChatResponse
 
@@ -57,44 +61,83 @@ class GeminiProvider(BaseProvider):
                 json=payload
             )
 
-            if response.is_error:
-                print("Status Code:", response.status_code)
-                print("Provider Error:", response.text)
-
-                response.raise_for_status()
+            response.raise_for_status()
 
         latency_ms = (
             time.perf_counter() - start_time
         ) * 1000
 
-        data = response.json()
+        # Limit error translation to upstream decoding/validation, not
+        # network requests or unrelated gateway/programming failures.
+        try:
 
-        candidates = data.get("candidates", [])
+            data = response.json()
+            if not isinstance(data, dict):
+                raise InvalidProviderResponseError("Gemini returned invalid JSON shape")
 
-        if not candidates:
-            raise ValueError("Gemini returned no candidates")
+            feedback = data.get("promptFeedback") or {}
+            if not isinstance(feedback, dict):
+                raise InvalidProviderResponseError("Gemini returned invalid prompt feedback")
+            if feedback.get("blockReason") not in (None, "", "BLOCK_REASON_UNSPECIFIED"):
+                raise ProviderContentRejectedError("Gemini blocked the prompt")
 
-        parts = candidates[0].get(
-            "content", {}
-        ).get("parts", [])
+            candidates = data.get("candidates")
+            if not isinstance(candidates, list) or not candidates:
+                raise InvalidProviderResponseError("Gemini returned no candidates")
 
-        content = "".join(
-            part.get("text", "")
-            for part in parts
-            if not part.get("thought", False)
-        )
+            candidate = candidates[0]
+            if not isinstance(candidate, dict):
+                raise InvalidProviderResponseError("Gemini returned an invalid candidate")
 
-        if not content:
-            raise ValueError("Gemini returned an empty response")
+            # Never interpret a declared policy/content filter as an outage.
+            if candidate.get("finishReason") in (
+                "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT",
+                "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT", "MODEL_ARMOR"
+            ):
+                raise ProviderContentRejectedError("Gemini filtered the response")
 
-        usage = data.get("usageMetadata", {})
+            message = candidate.get("content") or {}
+            if not isinstance(message, dict):
+                raise InvalidProviderResponseError("Gemini returned invalid content")
+            parts = message.get("parts")
+            if not isinstance(parts, list):
+                raise InvalidProviderResponseError("Gemini returned invalid content parts")
 
-        return ChatResponse(
-            provider=self.name,
-            model=model,
-            content=content,
-            latency_ms=round(latency_ms, 2),
-            input_tokens=usage.get("promptTokenCount"),
-            output_tokens=usage.get("candidatesTokenCount"),
-            total_tokens=usage.get("totalTokenCount")
-        )
+            text_parts = []
+            for part in parts:
+                if not isinstance(part, dict):
+                    raise InvalidProviderResponseError("Gemini returned an invalid part")
+                if part.get("thought", False):
+                    continue
+                # Non-text parts are not supported by this text-only gateway.
+                text = part.get("text", "")
+                if not isinstance(text, str):
+                    raise InvalidProviderResponseError("Gemini returned invalid text")
+                text_parts.append(text)
+            content = "".join(text_parts)
+
+            if not content.strip():
+                raise InvalidProviderResponseError("Gemini returned an empty response")
+
+            usage = data.get("usageMetadata") or {}
+            if not isinstance(usage, dict):
+                raise InvalidProviderResponseError("Gemini returned invalid token usage")
+
+            return ChatResponse(
+                provider=self.name,
+                model=model,
+                content=content,
+                latency_ms=round(latency_ms, 2),
+                input_tokens=usage.get("promptTokenCount"),
+                output_tokens=usage.get("candidatesTokenCount"),
+                total_tokens=usage.get("totalTokenCount")
+            )
+
+        except (InvalidProviderResponseError, ProviderContentRejectedError):
+            raise
+
+        except (ValueError, TypeError, UnicodeError):
+            # Includes JSON decoding and Pydantic validation failures.
+            raise InvalidProviderResponseError(
+                "Gemini returned malformed response data"
+            ) from None

@@ -1,0 +1,19 @@
+[run]
+# The initial suite covers these gateway modules, not the analytics UI or
+# database/Redis integration. Keep the result scoped and reproducible.
+source =
+    app.api.chat
+    app.providers
+    app.services.cache
+    app.services.circuit_breaker
+    app.services.cost_calculator
+    app.services.gateway
+    app.services.metrics
+    app.services.rate_limiter
+    app.services.request_logger
+    app.services.retry
+    app.services.routing
+data_file = .pytest_cache/coverage
+
+[report]
+show_missing = True
