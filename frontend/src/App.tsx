@@ -10,6 +10,7 @@ import Monitoring from './pages/Monitoring'
 import RequestLogs from './pages/RequestLogs'
 import CostUsage from './pages/CostUsage'
 import Settings from './pages/Settings'
+import ApiKeys from './pages/ApiKeys'
 import {
   PlaygroundContext,
   usePlaygroundState,
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="monitoring" element={<Monitoring />} />
             <Route path="requests" element={<RequestLogs />} />
             <Route path="costs" element={<CostUsage />} />
+            <Route path="api-keys" element={<ApiKeys />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

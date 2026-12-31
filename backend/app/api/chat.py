@@ -15,6 +15,8 @@ from app.services.circuit_breaker import circuit_breaker_service
 from app.services.cache import cache_service
 from app.services.rate_limiter import rate_limiter
 from app.services.request_logger import request_logger
+from app.services.tenant_access import TenantContext, check_tenant_limit
+from app.services.tenant_usage import log_tenant_request
 
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,12 @@ async def chat(
     http_request: Request
 ):
 
+    return await execute_chat(request, http_request)
+
+
+async def execute_chat(
+    request: GatewayRequest, http_request: Request, tenant: TenantContext | None = None
+) -> ChatResponse:
     start_time = time.perf_counter()
 
     response = None
@@ -42,7 +50,10 @@ async def chat(
     try:
 
         # Step 1: Rate limiting
-        await rate_limiter.check_limit(http_request)
+        if tenant is None:
+            await rate_limiter.check_limit(http_request)
+        else:
+            await check_tenant_limit(tenant)
 
         cache_key = None
 
@@ -54,12 +65,15 @@ async def chat(
         ):
 
             cache_key = cache_service.generate_key(request)
+            if tenant is not None:
+                cache_key = f"nexusllm:tenant-cache:v1:{tenant.tenant_id}:{cache_key.rsplit(':', 1)[-1]}"
 
             cached_response = await cache_service.get(cache_key)
 
             if cached_response is not None:
 
-                cache_service.record_hit()
+                if tenant is None:
+                    cache_service.record_hit()
 
                 response = cached_response
 
@@ -74,13 +88,15 @@ async def chat(
 
                 return response
 
-            cache_service.record_miss()
+            if tenant is None:
+                cache_service.record_miss()
 
             logger.info("Cache MISS")
 
         else:
 
-            cache_service.record_bypass()
+            if tenant is None:
+                cache_service.record_bypass()
 
         # Step 3: Execute gateway
         response = await gateway_service.generate(
@@ -208,14 +224,20 @@ async def chat(
             )
         )
 
-        await request_logger.log_request(
-            requested_provider=request.provider,
-            status_code=status_code,
-            gateway_latency_ms=gateway_latency_ms,
-            response=response,
-            error_type=error_type,
-            attempted_providers=attempted_providers
-        )
+        if tenant is not None:
+            await log_tenant_request(
+                tenant, request.provider, status_code, gateway_latency_ms,
+                response, error_type,
+            )
+        else:
+            await request_logger.log_request(
+                requested_provider=request.provider,
+                status_code=status_code,
+                gateway_latency_ms=gateway_latency_ms,
+                response=response,
+                error_type=error_type,
+                attempted_providers=attempted_providers
+            )
 
 
 @router.get("/providers")
