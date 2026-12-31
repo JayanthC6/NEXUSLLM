@@ -1,5 +1,7 @@
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 import {
   AlertCircle,
@@ -701,8 +703,34 @@ export default function Playground() {
                 className="response-content"
                 aria-live="polite"
               >
-                {result.response.content ||
-                  'The gateway returned an empty response.'}
+                <Markdown
+                  remarkPlugins={[remarkGfm]}
+                  skipHtml
+                  components={{
+                    a: ({ href, children }) => (
+                      <a
+                        href={href}
+                        target={href?.startsWith('#') ? undefined : '_blank'}
+                        rel="noopener noreferrer"
+                      >
+                        {children}
+                      </a>
+                    ),
+                    img: ({ alt }) => (
+                      <span className="response-image-placeholder">
+                        [Image: {alt || 'External image omitted'}]
+                      </span>
+                    ),
+                    table: ({ children }) => (
+                      <div className="response-table-scroll">
+                        <table>{children}</table>
+                      </div>
+                    ),
+                  }}
+                >
+                  {result.response.content ||
+                    'The gateway returned an empty response.'}
+                </Markdown>
               </div>
             ) : (
               <div className="playground-response-state">
