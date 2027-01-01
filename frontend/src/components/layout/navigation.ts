@@ -1,4 +1,4 @@
-import { Orbit, TerminalSquare, Server, ChartNoAxesCombined, ScrollText, Banknote, SlidersHorizontal } from 'lucide-react'
+import { Orbit, TerminalSquare, Server, ChartNoAxesCombined, ScrollText, Banknote, KeyRound, SlidersHorizontal } from 'lucide-react'
 
 export const navigation = [
   { to: '/', label: 'Overview', Icon: Orbit },
@@ -7,6 +7,7 @@ export const navigation = [
   { to: '/monitoring', label: 'Live Monitoring', Icon: ChartNoAxesCombined },
   { to: '/requests', label: 'Request Logs', Icon: ScrollText },
   { to: '/costs', label: 'Cost & Usage', Icon: Banknote },
+  { to: '/api-keys', label: 'API Keys', Icon: KeyRound },
   { to: '/settings', label: 'Settings', Icon: SlidersHorizontal },
 ]
 

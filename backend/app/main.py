@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.chat import router as chat_router
 from app.api.analytics import router as analytics_router
 from app.api.settings import router as settings_router
+from app.api.tenants import admin_router, tenant_router
 
 from app.core.database import close_database
 from app.core.redis_client import redis_client
@@ -62,7 +63,7 @@ app.add_middleware(
 
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"]
+    allow_headers=["Content-Type", "Authorization", "X-Nexus-Admin-Key"]
 )
 
 
@@ -70,6 +71,8 @@ app.add_middleware(
 app.include_router(chat_router)
 app.include_router(analytics_router)
 app.include_router(settings_router)
+app.include_router(admin_router)
+app.include_router(tenant_router)
 
 
 @app.get("/")

@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     APP_NAME: str = "NexusLLM"
     APP_VERSION: str = "0.1.0"
 
+    NEXUS_ADMIN_KEY: SecretStr | None = None
+
     GEMINI_API_KEY: SecretStr
     GROQ_API_KEY: SecretStr
 
