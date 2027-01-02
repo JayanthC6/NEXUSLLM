@@ -186,3 +186,17 @@
   text-align: start;
 }
 .response-image-placeholder { color: var(--muted); font-style: italic; }
+
+.stream-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.stream-summary span:first-child { color: var(--accent-text); font-weight: 600; }

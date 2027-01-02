@@ -1,5 +1,6 @@
 import time
 import httpx
+from app.providers.streaming import upstream_events, parse_groq
 
 from app.core.config import settings
 from app.core.exceptions import (
@@ -16,9 +17,7 @@ class GroqProvider(BaseProvider):
     def name(self) -> str:
         return "groq"
 
-    async def generate(
-        self, request: ChatRequest
-    ) -> ChatResponse:
+    def _request(self, request: ChatRequest):
 
         model = settings.GROQ_MODEL
 
@@ -45,6 +44,18 @@ class GroqProvider(BaseProvider):
 
         if isinstance(request, ConversationRequest):
             payload["messages"] = [m.model_dump() for m in request.messages]
+
+        return model, url, headers, payload
+
+    def stream(self, request: ChatRequest):
+        model, url, headers, payload = self._request(request)
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        params = None
+        return parse_groq(upstream_events(url, headers, payload, params), model)
+
+    async def generate(self, request: ChatRequest) -> ChatResponse:
+        model, url, headers, payload = self._request(request)
 
         start_time = time.perf_counter()
 

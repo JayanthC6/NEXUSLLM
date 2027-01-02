@@ -168,6 +168,10 @@ function ResponseDetails({
       latency(response?.gateway_latency_ms),
     ],
     [
+      'Time to first text',
+      latency(response?.ttft_ms),
+    ],
+    [
       'Provider latency',
       latency(response?.latency_ms),
     ],
@@ -272,6 +276,7 @@ export default function Playground() {
     copyState,
     setCopyState,
     mutation,
+    streaming, setStreaming, progress, cancelled, run, stop, reset,
   } = usePlayground()
 
   const providers = useQuery({
@@ -306,7 +311,7 @@ export default function Playground() {
 
   const result = mutation.data
 
-  const failure = mutation.isError
+  const failure = mutation.isError && !cancelled
     ? chatError(mutation.error)
     : undefined
 
@@ -322,10 +327,10 @@ export default function Playground() {
       provider,
       temperature,
       max_tokens: tokenCount,
-      use_cache: provider !== 'auto' && useCache,
+      use_cache: !streaming && provider !== 'auto' && useCache,
     }
 
-    mutation.mutate(request)
+    run(request)
   }
 
   function clear() {
@@ -333,15 +338,16 @@ export default function Playground() {
 
     setPrompt('')
     setCopyState('idle')
-    mutation.reset()
+    reset()
   }
 
   async function copyResponse() {
-    if (!result) return
+    const text = result?.response.content ?? progress?.text
+    if (!text) return
 
     try {
       await navigator.clipboard.writeText(
-        result.response.content
+        text
       )
 
       setCopyState('copied')
@@ -530,6 +536,19 @@ export default function Playground() {
               )}
             </div>
 
+            <div className="cache-setting">
+              <div>
+                <label htmlFor="playground-stream">Stream response</label>
+                <p className="playground-caption">Display text as the provider generates it.</p>
+              </div>
+              <button id="playground-stream" type="button" role="switch"
+                aria-checked={streaming} aria-label="Stream response"
+                className={'cache-switch' + (streaming ? ' is-on' : '')}
+                onClick={() => setStreaming(value => !value)}>
+                <span />
+              </button>
+            </div>
+
             {/* Redis caching */}
             <div className="cache-setting">
               <div>
@@ -538,7 +557,7 @@ export default function Playground() {
                 </label>
 
                 <p className="playground-caption">
-                  {provider === 'auto'
+                  {streaming ? 'Streaming bypasses Redis caching.' : provider === 'auto'
                     ? 'Choose a provider to use Redis caching.'
                     : 'Look up Redis cache first.'}
                 </p>
@@ -549,18 +568,18 @@ export default function Playground() {
                 type="button"
                 role="switch"
                 aria-checked={
-                  provider !== 'auto' && useCache
+                  !streaming && provider !== 'auto' && useCache
                 }
                 aria-label="Enable caching"
                 className={
                   'cache-switch' +
                   (
-                    provider !== 'auto' && useCache
+                    !streaming && provider !== 'auto' && useCache
                       ? ' is-on'
                       : ''
                   )
                 }
-                disabled={provider === 'auto'}
+                disabled={streaming || provider === 'auto'}
                 onClick={() =>
                   setUseCache(value => !value)
                 }
@@ -581,7 +600,7 @@ export default function Playground() {
               <h2 id="prompt-title">Prompt</h2>
 
               <span className="mono playground-caption">
-                POST /api/v1/chat
+                POST /api/v1/chat{streaming ? '/stream' : ''}
               </span>
             </div>
 
@@ -605,13 +624,18 @@ export default function Playground() {
                 type="button"
                 disabled={
                   mutation.isPending ||
-                  (!prompt && !result && !failure)
+                  (!prompt && !result && !failure && !progress && !cancelled)
                 }
                 onClick={clear}
               >
                 Clear
               </button>
 
+              {mutation.isPending && streaming && (
+                <button className="button" type="button" onClick={stop} disabled={cancelled}>
+                  Stop generation
+                </button>
+              )}
               <button
                 className="button playground-primary"
                 type="submit"
@@ -658,7 +682,7 @@ export default function Playground() {
               <button
                 type="button"
                 className="button copy-button"
-                disabled={!result?.response.content}
+                disabled={!(result?.response.content || progress?.text)}
                 onClick={() => {
                   void copyResponse()
                 }}
@@ -675,7 +699,15 @@ export default function Playground() {
               </button>
             </div>
 
-            {mutation.isPending ? (
+            {(progress || cancelled) && !result && (
+              <div className="stream-summary" role="status">
+                <span>{cancelled ? 'Stopped' : failure ? 'Interrupted' : progress?.provider ? 'Streaming' : 'Connecting'}</span>
+                {progress?.provider && <span>{providerName(progress.provider)} · {progress.model}</span>}
+                {progress?.ttftMs != null && <span>TTFT: {latency(progress.ttftMs)}</span>}
+                {progress?.fallback && <span>Fallback</span>}
+              </div>
+            )}
+            {mutation.isPending && !progress?.text ? (
               <div
                 className="playground-response-state"
                 role="status"
@@ -689,7 +721,7 @@ export default function Playground() {
                   Waiting for the gateway…
                 </span>
               </div>
-            ) : failure ? (
+            ) : failure && !progress?.text ? (
               <div
                 className="playground-response-error"
                 role="alert"
@@ -698,10 +730,10 @@ export default function Playground() {
 
                 <div>{failure.message}</div>
               </div>
-            ) : result ? (
+            ) : result || progress?.text ? (
               <div
                 className="response-content"
-                aria-live="polite"
+                aria-busy={mutation.isPending}
               >
                 <Markdown
                   remarkPlugins={[remarkGfm]}
@@ -728,8 +760,7 @@ export default function Playground() {
                     ),
                   }}
                 >
-                  {result.response.content ||
-                    'The gateway returned an empty response.'}
+                  {result?.response.content || progress?.text || 'The gateway returned an empty response.'}
                 </Markdown>
               </div>
             ) : (
@@ -742,6 +773,10 @@ export default function Playground() {
               </div>
             )}
 
+            {failure && progress?.text && (
+              <p className="playground-error-text" role="alert">{failure.message} Partial output retained.</p>
+            )}
+            {cancelled && <p className="playground-caption">Generation stopped. Any received text is incomplete.</p>}
             {copyState === 'failed' && (
               <p
                 className="playground-error-text"

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { StreamError } from './stream'
 import { api } from './client'
 import type { ChatRequest, ChatResponse, ChatResult } from '../types/chat'
 
@@ -11,6 +12,7 @@ export async function generateChat(request: ChatRequest): Promise<ChatResult> {
 }
 
 export function chatError(error: unknown): { status?: number; message: string } {
+  if (error instanceof StreamError) return { status: error.status, message: error.message }
   if (!axios.isAxiosError(error)) {
     return { message: error instanceof Error ? error.message : 'Unexpected request error.' }
   }

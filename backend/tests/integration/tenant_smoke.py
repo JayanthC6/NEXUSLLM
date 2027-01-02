@@ -18,6 +18,7 @@ from app.core.database import AsyncSessionLocal, close_database
 from app.core.redis_client import redis_client
 from app.models.tenant import TenantApiKey
 from app.schemas.chat import ChatResponse
+from app.providers.streaming import Delta
 from app.services.gateway import gateway_service
 from app.web import app, DEMO_PASSWORD, DEMO_USERNAME
 
@@ -31,6 +32,13 @@ async def main():
         return ChatResponse(provider="gemini", model=settings.GEMINI_MODEL,
                             content="Simulated provider response", latency_ms=80,
                             input_tokens=10, output_tokens=20, total_tokens=30, finish_reason="stop")
+    async def simulated_stream(request):
+        yield Delta(settings.GEMINI_MODEL, "Simulated ")
+        yield Delta(settings.GEMINI_MODEL, "stream")
+        yield Delta(settings.GEMINI_MODEL, finish="stop", usage=(10, 20, 30))
+
+    original_stream = gateway_service.providers["gemini"].stream
+    gateway_service.providers["gemini"].stream = simulated_stream
     original = gateway_service.generate
     gateway_service.generate = AsyncMock(side_effect=simulated_generate)
     basic = "Basic " + base64.b64encode(f"{DEMO_USERNAME}:{DEMO_PASSWORD}".encode()).decode()
@@ -114,8 +122,26 @@ async def main():
             assert (await client.get(usage, headers=headers)).json()["requests"] == 2
             assert (await client.post(f"{root}/{d}/keys/{kd['key']['id']}/revoke", headers=admin)).status_code == 200
             assert (await client.get(models, headers=headers)).status_code == 401
-            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary, OpenAI-compatible routes")
+            # Native streaming through the same hosted mount, real Redis and PostgreSQL.
+            e = await make_tenant(1)
+            ke = await make_key(e)
+            stream_body = {**body, "stream": True, "stream_options": {"include_usage": True}}
+            streamed = await client.post(completions, headers=auth(ke["token"]), json=stream_body)
+            assert streamed.status_code == 200 and streamed.headers["content-type"].startswith("text/event-stream")
+            assert streamed.headers["x-nexus-provider"] == "gemini"
+            assert '"content":"Simulated "' in streamed.text and '"content":"stream"' in streamed.text
+            assert "data: [DONE]" in streamed.text
+            assert (await client.post(completions, headers=auth(ke["token"]), json=stream_body)).status_code == 429
+            stream_usage = (await client.get(usage, headers=auth(ke["token"]))).json()
+            assert (stream_usage["requests"], stream_usage["reported_tokens"], stream_usage["rate_limited"]) == (2, 30, 1)
+            demo_stream = "/gateway/api/v1/chat/stream"
+            assert (await client.post(demo_stream, json={"prompt":"integration"})).status_code == 401
+            assert (await client.post(demo_stream, headers=auth(ke["token"]), json={"prompt":"integration"})).status_code == 401
+            console = await client.post(demo_stream, headers={"Authorization":basic}, json={"prompt":"integration","provider":"gemini"})
+            assert console.status_code == 200 and '"type":"done"' in console.text
+            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary, OpenAI-compatible routes, native streaming")
     finally:
+        gateway_service.providers["gemini"].stream = original_stream
         gateway_service.generate = original
         await redis_client.aclose()
         await close_database()

@@ -4,6 +4,8 @@
 source =
     app.api.openai_compat
     app.schemas.openai_compat
+    app.api.streaming
+    app.services.streaming
     app.api.chat
     app.api.tenants
     app.providers
