@@ -45,6 +45,12 @@ export function AppLayout() {
           <strong>NexusLLM</strong>
           <ThemeSwitcher />
         </div>
+        {info.data?.public_demo && info.data.demo_limits && (
+          <div className="currency-notice" role="status">
+            <span><strong>Public demo</strong> · {info.data.demo_limits.requests_per_24h} shared requests per 24-hour window.
+              Shared demo activity is visible; prompts go to model providers. Do not enter sensitive data.</span>
+          </div>
+        )}
         {showNotice && (
           <div className={'currency-notice' + (fx.status === 'unavailable' ? ' warning' : '')} role="status">
             <span>{fx.status === 'ready'

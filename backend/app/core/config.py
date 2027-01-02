@@ -6,7 +6,15 @@ from sqlalchemy.engine import URL
 class Settings(BaseSettings):
 
     APP_NAME: str = "NexusLLM"
-    APP_VERSION: str = "0.7.0"
+    APP_VERSION: str = "1.0.0"
+
+    # Public portfolio demo: disabled unless deliberately enabled.
+    NEXUS_PUBLIC_DEMO: bool = False
+    DEMO_MAX_PROMPT_CHARS: int = Field(default=2000, ge=1, le=2000)
+    DEMO_MAX_TOKENS: int = Field(default=1024, ge=1, le=4096)
+    DEMO_DAILY_REQUESTS: int = Field(default=30, ge=1)
+    DEMO_MINUTE_REQUESTS: int = Field(default=6, ge=1)
+    DEMO_CLIENT_MINUTE_REQUESTS: int = Field(default=3, ge=1)
 
     NEXUS_ADMIN_KEY: SecretStr | None = None
 

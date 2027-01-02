@@ -165,6 +165,7 @@ export default function ApiKeys() {
           <div className="tenant-lock-icon"><ShieldCheck size={28}/></div>
           <h2>Administrator access</h2>
           <p>Enter the server's administrator key. Your credentials are not saved in browser storage.</p>
+          <p>Tenant keys are issued by the administrator. Visitors can try the Playground without a tenant key when public demo mode is enabled.</p>
           <form onSubmit={unlock} className="tenant-form">
             <label>Administrator key<input type="password" autoComplete="off" value={secret} onChange={e => setSecret(e.target.value)} required minLength={32}/></label>
             <button className="button tenant-primary" disabled={busy || secret.length < 32}>{busy ? 'Verifying…' : 'Unlock'}</button>

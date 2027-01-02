@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.main import app as gateway
+from app.core.config import settings
+from app.core.public_demo import public_surface
 
 DIST = Path(__file__).resolve().parents[1] / "web-dist"
 INDEX = DIST / "index.html"
@@ -25,7 +27,7 @@ REQUIRE_AUTH = bool(os.getenv("RENDER")) or (
     os.getenv("NEXUS_REQUIRE_AUTH", "").lower() in {"1", "true", "yes"}
 )
 
-if REQUIRE_AUTH and len(DEMO_PASSWORD) < 16:
+if (REQUIRE_AUTH or settings.NEXUS_PUBLIC_DEMO) and len(DEMO_PASSWORD) < 16:
     raise RuntimeError(
         "Hosted console requires a DEMO_PASSWORD of at least 16 characters."
     )
@@ -76,7 +78,8 @@ async def protect_hosted_console(request: Request, call_next):
         ("GET", "/gateway/v1/models"),
         ("POST", "/gateway/v1/chat/completions"),
     }
-    if DEMO_PASSWORD and request.url.path != "/healthz" and not bearer_endpoint:
+    public_endpoint = settings.NEXUS_PUBLIC_DEMO and public_surface(request.method, request.url.path)
+    if DEMO_PASSWORD and request.url.path != "/healthz" and not bearer_endpoint and not public_endpoint:
         if not authorized(request.headers.get("authorization", "")):
             return PlainTextResponse(
                 "Demo authentication required.",

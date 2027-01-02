@@ -83,10 +83,19 @@ export interface LiveMetrics {
     redis_errors: number
   }
 }
+export interface DemoLimits {
+  max_prompt_chars: number
+  max_tokens: number
+  requests_per_24h: number
+  requests_per_minute: number
+  client_requests_per_minute: number
+}
 export interface GatewayInfo {
   service: string
   version: string
   message: string
+  public_demo?: boolean
+  demo_limits?: DemoLimits | null
 }
 export interface HealthResponse {
   status: string

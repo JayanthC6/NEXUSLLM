@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 
 from app.core.config import settings
+from app.core.public_demo import enforce_public_demo
 from app.core.observability import cache_decision, complete, set_mode, stage
 from app.api.streaming import start_stream
 from app.core.exceptions import AllProvidersFailedError
@@ -36,13 +37,17 @@ async def chat(
     http_request: Request
 ):
 
+    """Generate a buffered response. Public demo mode applies shared admission limits."""
+    await enforce_public_demo(request, http_request)
     return await execute_chat(request, http_request)
 
 
 @router.post("/chat/stream", responses={200: {"content": {"text/event-stream": {}}}})
 async def chat_stream(request: GatewayRequest, http_request: Request):
+    """Native SSE response; public demo limits also apply here. Caching is not supported."""
     if request.use_cache:
         raise HTTPException(status_code=400, detail="Streaming does not support response caching")
+    await enforce_public_demo(request, http_request)
     return await start_stream(request, http_request)
 
 

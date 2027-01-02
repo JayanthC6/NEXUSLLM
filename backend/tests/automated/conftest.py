@@ -8,6 +8,7 @@ import pytest
 # Settings is instantiated at import time. Override local and CI secrets
 # before importing any app module. This affects only the pytest process.
 os.environ.update({
+    "NEXUS_PUBLIC_DEMO": "false",
     "GEMINI_API_KEY": "test-only-gemini-key",
     "GROQ_API_KEY": "test-only-groq-key",
     "DB_PASSWORD": "test-only-password",

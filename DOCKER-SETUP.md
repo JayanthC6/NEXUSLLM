@@ -1,43 +1,50 @@
-# NexusLLM — one-command local setup
+# NexusLLM — local Docker setup
 
-Copy the files in this archive into the existing NexusLLM repository root.
-Replace docker-compose.yml, add Dockerfile, .dockerignore and backend/app/web.py.
-Do not replace the backend or frontend directories themselves. Keep all .env
-files (including root .env and backend/.env), source code and volumes intact.
+Install Docker Desktop, open it, and wait until the engine is running. Stop manually started Vite/Uvicorn processes before starting the packaged application. From the repository root:
 
-1. Open Docker Desktop. Stop any manually started Vite and Uvicorn processes
-   with Ctrl+C in their respective terminals.
-2. From the NexusLLM root, run:
+1. If missing, copy root `.env.example` to `.env` and `backend/.env.example` to `backend/.env`. Supply your own provider keys and PostgreSQL password. Keep existing private files untouched; do not change the password of a previously initialized PostgreSQL volume merely to match an example. Configure `NEXUS_WEB_PORT=8181` in root .env if 5174 is unavailable.
+2. Build and start:
 
    ```powershell
    docker compose up --build -d
+   docker compose ps
    ```
 
-3. Check:
+3. With port 8181, open http://localhost:8181/ and http://localhost:8181/gateway/docs. Check liveness:
 
    ```powershell
-   docker compose ps
-   docker compose logs --tail 80 web
-   Invoke-RestMethod "http://127.0.0.1:8080/gateway/health"
-   Invoke-RestMethod "http://127.0.0.1:8080/gateway/api/v1/analytics/overview?days=7"
+   Invoke-RestMethod "http://localhost:8181/healthz"
+   Invoke-RestMethod "http://localhost:8181/gateway/"
    ```
 
-4. Open http://localhost:8080/ and test Overview, Playground, cache, theme,
-   Request Logs, currency, and page refresh. Swagger is at
-   http://localhost:8080/gateway/docs (also /docs).
+   Use port 5174 if you did not override it. Migrations run automatically before the web server starts. Redis and PostgreSQL are loopback-bound and use named volumes. The web container uses the internal database/Redis service addresses.
 
-Migrations are run automatically by the web container before it starts.
-The root POSTGRES_PASSWORD must match the password of the existing database.
-Compose supplies the correct internal database and Redis hostnames; the old
-local development settings are not changed. The original app.main:app and
-Vite development workflow remain available.
+## Optional local observability stack
 
-Stop the services with `docker compose stop`. Start existing containers
-with `docker compose up -d`, or run the build command after code changes.
-Do NOT run `docker compose down -v` — that deletes the database/cache volumes.
+Set a unique `NEXUS_GRAFANA_PASSWORD` in the root .env and your existing local port overrides. Use both Compose files consistently:
 
-For a public cloud deployment, the app includes optional HTTP Basic demo
-authentication. The hosted instance will require a strong DEMO_PASSWORD
-(16+ characters), and DEMO_USERNAME defaults to demo. Use HTTPS and set
-secrets only in the hosting dashboard. The free cloud database and Redis
-connection configuration will be set up separately after local validation.
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.observability.yml ps
+```
+
+See [OBSERVABILITY.md](docs/OBSERVABILITY.md). On Jayanth's setup, Grafana is localhost:3001 and Prometheus localhost:9091.
+
+## Restart after shutdown
+
+Open Docker Desktop first. From the root, run `docker compose up -d` (or the two-file variant with `up -d` for observability). Use `up --build -d` after changing source code, and `ps` to verify health. To stop, use `docker compose stop` or the same two-file command with `stop`.
+
+Do not use `docker compose down -v` unless you explicitly intend to delete database and cache volumes. Do not print full Compose config with interpolated secrets; use `config --quiet` to validate.
+
+## Separate development workflow
+
+Start only Redis and PostgreSQL: `docker compose up -d redis postgres`. Stop any existing web container if necessary. From backend/, activate the venv, install requirements, then:
+
+```powershell
+alembic upgrade head
+uvicorn app.main:app --reload --host 127.0.0.1 --port 9000
+```
+
+In another terminal from frontend/, use your frontend .env with `VITE_API_BASE_URL=http://127.0.0.1:9000` and `VITE_API_DOCS_URL=http://127.0.0.1:9000/docs`, then `npm ci` and `npm run dev`. The standalone services are for local development only. For protected/public hosting use the combined `app.web:app` image, not app.main:app.
+
+For cloud deployment see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
