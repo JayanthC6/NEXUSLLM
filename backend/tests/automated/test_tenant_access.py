@@ -11,7 +11,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, event
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
-from app.api import tenants as routes, chat
+from app.api import tenants as routes, chat, openai_compat
 from app.core.config import settings
 from app.models.tenant import Tenant, TenantApiKey, TenantRequestLog
 from app.services import tenant_access, tenant_usage
@@ -59,6 +59,7 @@ async def system(monkeypatch, fake_gateway, fake_redis, fake_logger):
     app.include_router(routes.admin_router)
     app.include_router(routes.tenant_router)
     app.include_router(chat.router)
+    app.include_router(openai_compat.router)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         yield client, sessions, fake_gateway, fake_redis, fake_logger, cache
     await engine.dispose()

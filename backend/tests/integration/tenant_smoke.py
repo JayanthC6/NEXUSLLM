@@ -30,7 +30,7 @@ async def main():
     async def simulated_generate(**kwargs):
         return ChatResponse(provider="gemini", model=settings.GEMINI_MODEL,
                             content="Simulated provider response", latency_ms=80,
-                            input_tokens=10, output_tokens=20, total_tokens=30)
+                            input_tokens=10, output_tokens=20, total_tokens=30, finish_reason="stop")
     original = gateway_service.generate
     gateway_service.generate = AsyncMock(side_effect=simulated_generate)
     basic = "Basic " + base64.b64encode(f"{DEMO_USERNAME}:{DEMO_PASSWORD}".encode()).decode()
@@ -92,7 +92,29 @@ async def main():
             assert sorted(response.status_code for response in parallel) == [200, 429]
             assert (await client.get("/gateway/api/v1/metrics", headers=auth(kb["token"]))).status_code == 401
             assert (await client.get("/gateway/api/v1/metrics", headers={"Authorization": basic})).status_code == 200
-            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary")
+            # Compatibility routes bypass only the console Basic-auth wall.
+            models = "/gateway/v1/models"
+            completions = "/gateway/v1/chat/completions"
+            body = {"model": "nexus-gemini", "messages": [{"role": "user", "content": "integration"}]}
+            assert (await client.get(models)).status_code == 401
+            assert (await client.get(models, headers=admin)).status_code == 401
+            assert (await client.post(completions, json=body)).status_code == 401
+            d = await make_tenant(1)
+            kd = await make_key(d)
+            headers = auth(kd["token"])
+            listed = await client.get(models, headers=headers)
+            assert listed.status_code == 200 and listed.json()["object"] == "list"
+            answer = await client.post(completions, headers=headers, json=body)
+            assert answer.status_code == 200
+            assert answer.json()["choices"][0]["message"]["content"] == "Simulated provider response"
+            assert answer.json()["choices"][0]["finish_reason"] == "stop"
+            assert answer.json()["usage"]["total_tokens"] == 30
+            assert answer.headers["x-nexus-provider"] == "gemini"
+            assert (await client.post(chat, headers=headers, json=prompt)).status_code == 429
+            assert (await client.get(usage, headers=headers)).json()["requests"] == 2
+            assert (await client.post(f"{root}/{d}/keys/{kd['key']['id']}/revoke", headers=admin)).status_code == 200
+            assert (await client.get(models, headers=headers)).status_code == 401
+            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary, OpenAI-compatible routes")
     finally:
         gateway_service.generate = original
         await redis_client.aclose()

@@ -9,6 +9,7 @@ from app.api.chat import router as chat_router
 from app.api.analytics import router as analytics_router
 from app.api.settings import router as settings_router
 from app.api.tenants import admin_router, tenant_router
+from app.api.openai_compat import router as openai_router
 
 from app.core.database import close_database
 from app.core.redis_client import redis_client
@@ -73,6 +74,7 @@ app.include_router(analytics_router)
 app.include_router(settings_router)
 app.include_router(admin_router)
 app.include_router(tenant_router)
+app.include_router(openai_router)
 
 
 @app.get("/")

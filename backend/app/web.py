@@ -73,6 +73,8 @@ async def protect_hosted_console(request: Request, call_next):
     bearer_endpoint = (request.method, request.url.path) in {
         ("POST", "/gateway/api/v1/tenant/chat"),
         ("GET", "/gateway/api/v1/tenant/usage"),
+        ("GET", "/gateway/v1/models"),
+        ("POST", "/gateway/v1/chat/completions"),
     }
     if DEMO_PASSWORD and request.url.path != "/healthz" and not bearer_endpoint:
         if not authorized(request.headers.get("authorization", "")):

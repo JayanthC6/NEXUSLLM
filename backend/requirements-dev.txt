@@ -4,3 +4,5 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0
 aiosqlite==0.22.1
+# SDK compatibility test only (never needed by the production gateway).
+openai==3.77.0
