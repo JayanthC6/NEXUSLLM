@@ -14,11 +14,15 @@ import {
 
 import { gatewayApi } from '../api/gateway'
 import { chatError } from '../api/chat'
+import type { StreamProgress } from '../api/stream'
+import { buildChatRequest, completionInfo } from '../utils/developer-tools'
+import { CorrelationDetails, MarkdownCodeBlock, RequestExamples } from '../components/playground/DeveloperTools'
 import { usePlayground } from '../context/playground-context'
 
 import type {
   ChatRequest,
   ChatResult,
+  RequestIdentifiers,
 } from '../types/chat'
 
 import { ThemeSwitcher } from '../components/layout/ThemeSwitcher'
@@ -32,6 +36,11 @@ import {
 import './playground.css'
 
 const MAX_TOKENS = 4096
+const PROMPT_EXAMPLES = [
+  { label: 'Explain a concept', prompt: 'Explain the circuit breaker design pattern in three short paragraphs.' },
+  { label: 'Generate Python code', prompt: 'Write a Python binary search function and explain its time complexity.' },
+  { label: 'Compare tools', prompt: 'Compare Redis and PostgreSQL in a concise Markdown table.' },
+]
 
 const displayTokens = (value: number | null) =>
   value == null ? '—' : number(value)
@@ -151,25 +160,28 @@ function RequestPath({
 }
 
 function ResponseDetails({
-  result,
+  result, identifiers, progress,
 }: {
   result?: ChatResult
+  identifiers: RequestIdentifiers
+  progress: StreamProgress | null
 }) {
   const response = result?.response
 
   const rows = [
     [
       'Provider',
-      response ? providerName(response.provider) : '—',
+      response ? providerName(response.provider) : progress?.provider ? providerName(progress.provider) : '—',
     ],
-    ['Model', response?.model ?? '—'],
+    ['Model', response?.model ?? progress?.model ?? '—'],
+    ['Finish reason', response ? completionInfo(response.finish_reason).label : '—'],
     [
       'Gateway latency',
       latency(response?.gateway_latency_ms),
     ],
     [
       'Time to first text',
-      latency(response?.ttft_ms),
+      latency(response?.ttft_ms ?? progress?.ttftMs),
     ],
     [
       'Provider latency',
@@ -250,6 +262,8 @@ function ResponseDetails({
         ))}
       </dl>
 
+      <CorrelationDetails identifiers={identifiers} />
+
       {response?.cache_hit && (
         <p className="playground-caption details-note">
           Cached responses may not report tokens or
@@ -276,7 +290,7 @@ export default function Playground() {
     copyState,
     setCopyState,
     mutation,
-    streaming, setStreaming, progress, cancelled, run, stop, reset,
+    streaming, setStreaming, progress, identifiers, cancelled, run, stop, reset,
   } = usePlayground()
 
   const providers = useQuery({
@@ -310,6 +324,8 @@ export default function Playground() {
     prompt.trim().length > 0
 
   const result = mutation.data
+  const draftRequest: ChatRequest = buildChatRequest(prompt, provider, temperature, tokenCount, useCache, streaming)
+  const finish = result ? completionInfo(result.response.finish_reason) : undefined
 
   const failure = mutation.isError && !cancelled
     ? chatError(mutation.error)
@@ -322,15 +338,7 @@ export default function Playground() {
 
     setCopyState('idle')
 
-    const request: ChatRequest = {
-      prompt,
-      provider,
-      temperature,
-      max_tokens: tokenCount,
-      use_cache: !streaming && provider !== 'auto' && useCache,
-    }
-
-    run(request)
+    run(draftRequest)
   }
 
   function clear() {
@@ -604,6 +612,14 @@ export default function Playground() {
               </span>
             </div>
 
+            {!prompt && (
+              <div className="prompt-examples" aria-label="Example prompts">
+                {PROMPT_EXAMPLES.map(example => (
+                  <button type="button" className="button" key={example.label}
+                    disabled={mutation.isPending} onClick={() => setPrompt(example.prompt)}>{example.label}</button>
+                ))}
+              </div>
+            )}
             <textarea
               id="playground-prompt"
               aria-label="Prompt"
@@ -613,12 +629,22 @@ export default function Playground() {
                 setPrompt(event.target.value)
               }
               disabled={mutation.isPending}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  if (canRun) event.currentTarget.form?.requestSubmit()
+                }
+              }}
+              aria-describedby="prompt-shortcut"
               rows={4}
               className="prompt-input"
               required
             />
 
             <div className="playground-actions">
+              <span id="prompt-shortcut" className="playground-caption shortcut-hint">
+                Ctrl / ⌘ + Enter to run
+              </span>
               <button
                 className="button"
                 type="button"
@@ -671,6 +697,7 @@ export default function Playground() {
                     {result.status} OK
                   </span>
                 )}
+                {finish?.warning && <span className="status-badge warning">{finish.label}</span>}
 
                 {failure?.status && (
                   <span className="status-badge error mono">
@@ -707,7 +734,7 @@ export default function Playground() {
                 {progress?.fallback && <span>Fallback</span>}
               </div>
             )}
-            {mutation.isPending && !progress?.text ? (
+            {mutation.isPending && !cancelled && !progress?.text ? (
               <div
                 className="playground-response-state"
                 role="status"
@@ -739,6 +766,7 @@ export default function Playground() {
                   remarkPlugins={[remarkGfm]}
                   skipHtml
                   components={{
+                    pre: ({ children }) => <MarkdownCodeBlock>{children}</MarkdownCodeBlock>,
                     a: ({ href, children }) => (
                       <a
                         href={href}
@@ -763,6 +791,8 @@ export default function Playground() {
                   {result?.response.content || progress?.text || 'The gateway returned an empty response.'}
                 </Markdown>
               </div>
+            ) : cancelled ? (
+              <div className="playground-response-state" role="status">Stopped before any response text arrived.</div>
             ) : (
               <div className="playground-response-state">
                 <Terminal size={20} />
@@ -776,7 +806,10 @@ export default function Playground() {
             {failure && progress?.text && (
               <p className="playground-error-text" role="alert">{failure.message} Partial output retained.</p>
             )}
-            {cancelled && <p className="playground-caption">Generation stopped. Any received text is incomplete.</p>}
+            {cancelled && !result && <p className="playground-caption">Generation stopped. Any received text is incomplete.</p>}
+            {finish?.warning && (
+              <p className="inline-warning" role="status">The provider reached its token limit. This response may be incomplete. Increase maximum tokens or ask for a shorter answer before running again.</p>
+            )}
             {copyState === 'failed' && (
               <p
                 className="playground-error-text"
@@ -787,6 +820,8 @@ export default function Playground() {
               </p>
             )}
           </section>
+
+          <RequestExamples request={draftRequest} streaming={streaming} />
 
           {/* Request path */}
           {result ? (
@@ -811,7 +846,7 @@ export default function Playground() {
           )}
         </div>
 
-        <ResponseDetails result={result} />
+        <ResponseDetails result={result} identifiers={identifiers} progress={progress} />
       </form>
     </div>
   )

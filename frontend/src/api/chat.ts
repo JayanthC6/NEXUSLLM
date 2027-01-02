@@ -1,14 +1,26 @@
 import axios from 'axios'
 import { StreamError } from './stream'
 import { api } from './client'
-import type { ChatRequest, ChatResponse, ChatResult } from '../types/chat'
+import { readRequestIdentifiers } from '../utils/developer-tools'
+import type { ChatRequest, ChatResponse, ChatResult, RequestIdentifiers } from '../types/chat'
 
 /** Send one request only; the backend owns retry and fallback policy. */
-export async function generateChat(request: ChatRequest): Promise<ChatResult> {
-  const result = await api.post<ChatResponse>('/api/v1/chat', request, {
-    timeout: 35000,
-  })
-  return { status: result.status, response: result.data, request }
+export async function generateChat(
+  request: ChatRequest,
+  onIdentifiers: (ids: RequestIdentifiers) => void,
+): Promise<ChatResult> {
+  try {
+    const result = await api.post<ChatResponse>('/api/v1/chat', request, {
+      timeout: 35000,
+    })
+    onIdentifiers(readRequestIdentifiers(name => result.headers[name]))
+    return { status: result.status, response: result.data, request }
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response) {
+      onIdentifiers(readRequestIdentifiers(name => error.response?.headers[name]))
+    }
+    throw error
+  }
 }
 
 export function chatError(error: unknown): { status?: number; message: string } {

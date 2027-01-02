@@ -1,20 +1,21 @@
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { CurrencyProvider } from './context/CurrencyProvider'
 import './context/currency.css'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
-import Overview from './pages/Overview'
-import Playground from './pages/Playground'
-import Providers from './pages/Providers'
-import Monitoring from './pages/Monitoring'
-import RequestLogs from './pages/RequestLogs'
-import CostUsage from './pages/CostUsage'
-import Settings from './pages/Settings'
-import ApiKeys from './pages/ApiKeys'
 import {
   PlaygroundContext,
   usePlaygroundState,
 } from './context/playground-context'
+
+const Overview = lazy(() => import('./pages/Overview'))
+const Playground = lazy(() => import('./pages/Playground'))
+const Providers = lazy(() => import('./pages/Providers'))
+const Monitoring = lazy(() => import('./pages/Monitoring'))
+const RequestLogs = lazy(() => import('./pages/RequestLogs'))
+const CostUsage = lazy(() => import('./pages/CostUsage'))
+const Settings = lazy(() => import('./pages/Settings'))
+const ApiKeys = lazy(() => import('./pages/ApiKeys'))
 
 function PlaygroundProvider({ children }: { children: ReactNode }) {
   const playground = usePlaygroundState()

@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/stream.test.mjs tests/developer-tools.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^6.0.1",
