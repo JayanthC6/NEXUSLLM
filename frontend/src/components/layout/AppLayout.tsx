@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useCurrency } from '../../context/currency-context'
 import { useQuery } from '@tanstack/react-query'
@@ -9,7 +9,27 @@ import { ThemeSwitcher } from './ThemeSwitcher'
 
 export function AppLayout() {
   const [open, setOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
   const location = useLocation()
+  useEffect(() => {
+    if (!open) return
+    const media = window.matchMedia('(max-width: 760px)')
+    function closeOnDesktop() {
+      if (!media.matches) setOpen(false)
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        menuButton.current?.focus()
+      }
+    }
+    media.addEventListener('change', closeOnDesktop)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      media.removeEventListener('change', closeOnDesktop)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [open])
   const fx = useCurrency()
   const costPage = ['/', '/providers', '/monitoring', '/requests', '/costs'].includes(location.pathname)
   const showNotice = costPage && fx.preferred !== 'USD'
@@ -21,7 +41,7 @@ export function AppLayout() {
         health={health.isError ? 'unreachable' : health.data?.status} />
       <main className="main-content">
         <div className="mobile-header">
-          <button className="icon-button" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
+          <button ref={menuButton} className="icon-button" aria-label="Open navigation" aria-controls="main-sidebar" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
           <strong>NexusLLM</strong>
           <ThemeSwitcher />
         </div>
@@ -36,7 +56,9 @@ export function AppLayout() {
             {fx.status === 'unavailable' && <button type="button" className="text-link" onClick={fx.refresh}>Retry rate</button>}
           </div>
         )}
-        <Outlet />
+        <Suspense fallback={<div className="panel panel-state" role="status">Loading page…</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

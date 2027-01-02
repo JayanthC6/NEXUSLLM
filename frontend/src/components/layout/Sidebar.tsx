@@ -15,7 +15,7 @@ export function Sidebar({ open, onClose, version, health }: Props) {
   return (
     <>
       {open && <button className="mobile-overlay" aria-label="Close navigation" onClick={onClose} />}
-      <aside className={`sidebar ${open ? 'is-open' : ''}`}>
+      <aside id="main-sidebar" className={`sidebar ${open ? 'is-open' : ''}`}>
         <div className="brand">
           <Orbit size={20} className="text-accent shrink-0" aria-hidden="true" />
           <span className="brand-name">NexusLLM</span>
@@ -34,7 +34,7 @@ export function Sidebar({ open, onClose, version, health }: Props) {
           </a>
         </nav>
         <div className="sidebar-footer mono" title="Application liveness only; not provider health">
-          Local gateway{version ? ` / v${version}` : ''}
+          Gateway{version ? ` / v${version}` : ''}
           <span className="footer-status"><i className={`status-dot ${health === 'healthy' ? 'ok' : health === 'unreachable' ? 'bad' : 'muted'}`} />{health === 'healthy' ? 'Reachable' : health === 'unreachable' ? 'Unreachable' : 'Checking'}</span>
         </div>
       </aside>

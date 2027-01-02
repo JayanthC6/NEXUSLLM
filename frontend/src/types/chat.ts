@@ -22,10 +22,16 @@ export interface ChatResponse {
   output_tokens: number | null
   total_tokens: number | null
   ttft_ms?: number
+  finish_reason?: 'stop' | 'length' | null
 }
 
 export interface ChatResult {
   status: number
   response: ChatResponse
   request: ChatRequest
+}
+
+export interface RequestIdentifiers {
+  traceId?: string
+  requestId?: string
 }

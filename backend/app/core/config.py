@@ -6,7 +6,7 @@ from sqlalchemy.engine import URL
 class Settings(BaseSettings):
 
     APP_NAME: str = "NexusLLM"
-    APP_VERSION: str = "0.1.0"
+    APP_VERSION: str = "0.7.0"
 
     NEXUS_ADMIN_KEY: SecretStr | None = None
 
