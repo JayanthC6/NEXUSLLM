@@ -1,0 +1,61 @@
+# Local opt-in overlay. Never add these services to a public deployment unchanged.
+services:
+  web:
+    environment:
+      NEXUS_OBSERVABILITY: "1"
+      NEXUS_METRICS_BIND: "0.0.0.0"
+      NEXUS_METRICS_PORT: "9100"
+      NEXUS_OTLP_TRACES_URL: "http://tempo:4318/v1/traces"
+    networks:
+      - default
+      - observability
+
+  prometheus:
+    image: prom/prometheus:v3.13.4
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=2d"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${NEXUS_PROMETHEUS_PORT:-9091}:9090"
+    networks:
+      - observability
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.9.5
+    command: ["-config.file=/etc/tempo.yml", "-target=all"]
+    volumes:
+      - ./observability/tempo.yml:/etc/tempo.yml:ro
+    networks:
+      - observability
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.4.14
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${NEXUS_GRAFANA_PASSWORD:?Set NEXUS_GRAFANA_PASSWORD in root .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${NEXUS_GRAFANA_PORT:-3001}:3000"
+    networks:
+      - observability
+    restart: unless-stopped
+
+networks:
+  observability:
+    driver: bridge
+
+volumes:
+  prometheus_data:
+  grafana_data:

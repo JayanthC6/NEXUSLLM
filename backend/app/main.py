@@ -12,6 +12,7 @@ from app.api.tenants import admin_router, tenant_router
 from app.api.openai_compat import router as openai_router
 
 from app.core.database import close_database
+from app.core.observability import ObservabilityMiddleware, start_observability, stop_observability
 from app.core.redis_client import redis_client
 
 
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
 
     logger.info("NexusLLM gateway starting")
+    start_observability()
 
     try:
         yield
@@ -39,7 +41,10 @@ async def lifespan(app: FastAPI):
             await redis_client.aclose()
 
         finally:
-            await close_database()
+            try:
+                await close_database()
+            finally:
+                await stop_observability()
 
         logger.info("NexusLLM shutdown completed")
 
@@ -64,8 +69,12 @@ app.add_middleware(
 
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization", "X-Nexus-Admin-Key"]
+    allow_headers=["Content-Type", "Authorization", "X-Nexus-Admin-Key"],
+    expose_headers=["X-Nexus-Trace-Id", "X-Nexus-Request-Id"]
 )
+
+
+app.add_middleware(ObservabilityMiddleware)
 
 
 # Register API routers

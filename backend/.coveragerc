@@ -5,6 +5,7 @@ source =
     app.api.openai_compat
     app.schemas.openai_compat
     app.api.streaming
+    app.core.observability
     app.services.streaming
     app.api.chat
     app.api.tenants

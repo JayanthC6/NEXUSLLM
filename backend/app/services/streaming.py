@@ -7,6 +7,7 @@ import anyio
 import httpx
 
 from app.core.config import settings
+from app.core.observability import begin_attempt, circuit_skip, finish_attempt
 from app.core.exceptions import AllProvidersFailedError, InvalidProviderResponseError, ProviderContentRejectedError
 from app.schemas.chat import ChatResponse
 from app.services.circuit_breaker import circuit_breaker_service, CircuitState
@@ -37,6 +38,7 @@ async def generate_stream(request, state: StreamState):
             generation = breaker.allow_request()
             if generation is None:
                 state.skipped.append(name)
+                circuit_skip(name)
                 break
             probe = breaker.state == CircuitState.HALF_OPEN
             state.attempted.append(name)
@@ -49,6 +51,7 @@ async def generate_stream(request, state: StreamState):
             emitted = False
             final = None
             chunks = []
+            observation = begin_attempt(name, "stream", attempt + 1)
             try:
                 source = gateway_service.providers[name].stream(request)
                 while True:
@@ -81,10 +84,12 @@ async def generate_stream(request, state: StreamState):
                 result.gateway_latency_ms = round((time.perf_counter() - state.started) * 1000, 2)
                 result.finish_reason = final.finish
                 result.input_tokens, result.output_tokens, result.total_tokens = final.usage
+                finish_attempt(observation, "success")
                 breaker.record_success(generation)
                 metrics_service.record_success(name, result.latency_ms)
                 return
             except (InvalidProviderResponseError, ProviderContentRejectedError, TimeoutError, httpx.HTTPError) as exc:
+                finish_attempt(observation, "error")
                 metrics_service.record_failure(name)
                 eligible = retry_service.is_fallback_eligible(exc)
                 if eligible:
@@ -97,6 +102,12 @@ async def generate_stream(request, state: StreamState):
                 if not retry or loop.time() + delay >= deadline:
                     break
                 await asyncio.sleep(delay)
+            except (asyncio.CancelledError, GeneratorExit):
+                finish_attempt(observation, "cancelled")
+                raise
+            except Exception:
+                finish_attempt(observation, "error")
+                raise
             finally:
                 breaker.release_probe(generation)
                 if source is not None:
