@@ -4,6 +4,7 @@ import logging
 import httpx
 
 from app.core.config import settings
+from app.core.observability import begin_attempt, circuit_skip, finish_attempt
 from app.core.exceptions import (
     AllProvidersFailedError,
     InvalidProviderResponseError
@@ -115,6 +116,7 @@ class GatewayService:
                 if generation is None:
 
                     skipped_providers.append(name)
+                    circuit_skip(name)
 
                     logger.warning(
                         "Skipping %s: circuit unavailable",
@@ -142,6 +144,7 @@ class GatewayService:
                         remaining_time / 2
                     )
 
+                observation = begin_attempt(name, "buffered", attempt + 1)
                 try:
 
                     logger.info(
@@ -155,6 +158,7 @@ class GatewayService:
                         timeout=attempt_timeout
                     )
 
+                    finish_attempt(observation, "success")
                     breaker.record_success(generation)
 
                     metrics_service.record_success(
@@ -194,6 +198,7 @@ class GatewayService:
                     httpx.HTTPError
                 ) as error:
 
+                    finish_attempt(observation, "error")
                     metrics_service.record_failure(name)
 
                     if not retry_service.is_fallback_eligible(
@@ -238,8 +243,13 @@ class GatewayService:
 
                     await asyncio.sleep(delay)
 
+                except asyncio.CancelledError:
+                    finish_attempt(observation, "cancelled")
+                    raise
+                except Exception:
+                    finish_attempt(observation, "error")
+                    raise
                 finally:
-
                     breaker.release_probe(generation)
 
         if time.monotonic() >= deadline:

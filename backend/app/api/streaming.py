@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse, Response
 
 from app.core.config import settings
+from app.core.observability import cache_decision, complete, first_text, set_mode, stage
 from app.core.exceptions import AllProvidersFailedError, InvalidProviderResponseError, ProviderContentRejectedError
 from app.services.cache import cache_service
 from app.services.rate_limiter import rate_limiter
@@ -59,24 +60,29 @@ async def record(request, tenant, state, status, error):
             "content": "", "input_tokens": None, "output_tokens": None, "total_tokens": None,
             "latency_ms": latency, "gateway_latency_ms": latency,
         })
-    if tenant is not None:
-        await log_tenant_request(tenant, request.provider, status, latency, response, error)
-    else:
-        await request_logger.log_request(
-            requested_provider=request.provider, status_code=status,
-            gateway_latency_ms=latency, response=response, error_type=error,
-            attempted_providers=state.attempted,
-        )
+    complete(status, response)
+    with stage("usage.persist"):
+        if tenant is not None:
+            await log_tenant_request(tenant, request.provider, status, latency, response, error)
+        else:
+            await request_logger.log_request(
+                requested_provider=request.provider, status_code=status,
+                gateway_latency_ms=latency, response=response, error_type=error,
+                attempted_providers=state.attempted,
+            )
 
 
 async def start_stream(body, request: Request, tenant=None, *, compatibility=False, include_usage=False):
     state = StreamState()
+    set_mode("stream")
     try:
-        if tenant is None:
-            await rate_limiter.check_limit(request)
-            cache_service.record_bypass()
-        else:
-            await check_tenant_limit(tenant)
+        with stage("quota.check"):
+            if tenant is None:
+                await rate_limiter.check_limit(request)
+                cache_service.record_bypass()
+            else:
+                await check_tenant_limit(tenant)
+        cache_decision("bypass")
     except HTTPException as exc:
         await record(body, tenant, state, exc.status_code,
                      "RateLimitExceeded" if exc.status_code == 429 else "RateLimiterUnavailable")
@@ -157,6 +163,7 @@ class NativeStreamResponse(Response):
             async for text in source:
                 if not opened:
                     result = self.state.response
+                    first_text(result.provider, self.state.ttft_ms)
                     self.headers["X-Nexus-Provider"] = result.provider
                     self.headers["X-Nexus-Fallback"] = str(result.fallback_used).lower()
                     self.headers["X-Nexus-TTFT-Ms"] = str(self.state.ttft_ms)

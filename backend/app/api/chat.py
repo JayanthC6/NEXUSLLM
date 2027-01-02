@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 
 from app.core.config import settings
+from app.core.observability import cache_decision, complete, set_mode, stage
 from app.api.streaming import start_stream
 from app.core.exceptions import AllProvidersFailedError
 
@@ -49,6 +50,7 @@ async def execute_chat(
     request: GatewayRequest, http_request: Request, tenant: TenantContext | None = None
 ) -> ChatResponse:
     start_time = time.perf_counter()
+    set_mode("buffered")
 
     response = None
     status_code = 500
@@ -58,10 +60,11 @@ async def execute_chat(
     try:
 
         # Step 1: Rate limiting
-        if tenant is None:
-            await rate_limiter.check_limit(http_request)
-        else:
-            await check_tenant_limit(tenant)
+        with stage("quota.check"):
+            if tenant is None:
+                await rate_limiter.check_limit(http_request)
+            else:
+                await check_tenant_limit(tenant)
 
         cache_key = None
 
@@ -76,9 +79,11 @@ async def execute_chat(
             if tenant is not None:
                 cache_key = f"nexusllm:tenant-cache:v1:{tenant.tenant_id}:{cache_key.rsplit(':', 1)[-1]}"
 
-            cached_response = await cache_service.get(cache_key)
+            with stage("cache.lookup"):
+                cached_response = await cache_service.get(cache_key)
 
             if cached_response is not None:
+                cache_decision("hit")
 
                 if tenant is None:
                     cache_service.record_hit()
@@ -99,10 +104,12 @@ async def execute_chat(
             if tenant is None:
                 cache_service.record_miss()
 
+            cache_decision("miss")
             logger.info("Cache MISS")
 
         else:
 
+            cache_decision("bypass")
             if tenant is None:
                 cache_service.record_bypass()
 
@@ -115,10 +122,8 @@ async def execute_chat(
         # Step 4: Store response in cache
         if cache_key is not None:
 
-            await cache_service.set(
-                cache_key,
-                response
-            )
+            with stage("cache.store"):
+                await cache_service.set(cache_key, response)
 
         response.gateway_latency_ms = round(
             (time.perf_counter() - start_time) * 1000,
@@ -232,20 +237,22 @@ async def execute_chat(
             )
         )
 
-        if tenant is not None:
-            await log_tenant_request(
-                tenant, request.provider, status_code, gateway_latency_ms,
-                response, error_type,
-            )
-        else:
-            await request_logger.log_request(
-                requested_provider=request.provider,
-                status_code=status_code,
-                gateway_latency_ms=gateway_latency_ms,
-                response=response,
-                error_type=error_type,
-                attempted_providers=attempted_providers
-            )
+        complete(status_code, response)
+        with stage("usage.persist"):
+            if tenant is not None:
+                await log_tenant_request(
+                    tenant, request.provider, status_code, gateway_latency_ms,
+                    response, error_type,
+                )
+            else:
+                await request_logger.log_request(
+                    requested_provider=request.provider,
+                    status_code=status_code,
+                    gateway_latency_ms=gateway_latency_ms,
+                    response=response,
+                    error_type=error_type,
+                    attempted_providers=attempted_providers
+                )
 
 
 @router.get("/providers")
