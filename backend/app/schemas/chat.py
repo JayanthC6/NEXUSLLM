@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ChatRequest(BaseModel):
@@ -27,6 +27,19 @@ class GatewayRequest(ChatRequest):
     use_cache:bool=False
 
 
+class ConversationMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class ConversationRequest(GatewayRequest):
+    """Internal request for the compatibility API; never flatten role boundaries."""
+
+    messages: list[ConversationMessage]
+    use_cache: Literal[False] = False
+
+
 class ChatResponse(BaseModel):
 
     provider: str
@@ -52,3 +65,4 @@ class ChatResponse(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
+    finish_reason: Literal["stop", "length"] | None = None

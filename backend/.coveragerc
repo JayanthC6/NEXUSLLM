@@ -2,6 +2,8 @@
 # Scoped coverage for gateway reliability and tenant access/usage services.
 # External-service integration and frontend checks run in a separate workflow.
 source =
+    app.api.openai_compat
+    app.schemas.openai_compat
     app.api.chat
     app.api.tenants
     app.providers

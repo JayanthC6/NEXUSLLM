@@ -47,7 +47,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
       REDIS_URL: redis://redis:6379/0
     ports:
-      - "127.0.0.1:5174:9000"
+      - "127.0.0.1:${NEXUS_WEB_PORT:-5174}:9000"
     depends_on:
       redis:
         condition: service_healthy

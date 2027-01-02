@@ -7,7 +7,7 @@ from app.core.exceptions import (
     ProviderContentRejectedError
 )
 from app.providers.base import BaseProvider
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatRequest, ChatResponse, ConversationRequest
 
 
 class GeminiProvider(BaseProvider):
@@ -48,6 +48,16 @@ class GeminiProvider(BaseProvider):
                 "maxOutputTokens": request.max_tokens
             }
         }
+
+        if isinstance(request, ConversationRequest):
+            system_messages = [m.content for m in request.messages if m.role == "system"]
+            payload["contents"] = [
+                {"role": "model" if m.role == "assistant" else "user",
+                 "parts": [{"text": m.content}]}
+                for m in request.messages if m.role != "system"
+            ]
+            if system_messages:
+                payload["systemInstruction"] = {"parts": [{"text": text} for text in system_messages]}
 
         start_time = time.perf_counter()
 
@@ -123,6 +133,11 @@ class GeminiProvider(BaseProvider):
             if not isinstance(usage, dict):
                 raise InvalidProviderResponseError("Gemini returned invalid token usage")
 
+            reason = candidate.get("finishReason")
+            finish_reason = "stop" if reason == "STOP" else "length" if reason == "MAX_TOKENS" else None
+            if isinstance(request, ConversationRequest) and finish_reason is None:
+                raise InvalidProviderResponseError("Unsupported Gemini finish reason")
+
             return ChatResponse(
                 provider=self.name,
                 model=model,
@@ -130,7 +145,8 @@ class GeminiProvider(BaseProvider):
                 latency_ms=round(latency_ms, 2),
                 input_tokens=usage.get("promptTokenCount"),
                 output_tokens=usage.get("candidatesTokenCount"),
-                total_tokens=usage.get("totalTokenCount")
+                total_tokens=usage.get("totalTokenCount"),
+                finish_reason=finish_reason
             )
 
         except (InvalidProviderResponseError, ProviderContentRejectedError):

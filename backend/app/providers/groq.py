@@ -7,7 +7,7 @@ from app.core.exceptions import (
     ProviderContentRejectedError
 )
 from app.providers.base import BaseProvider
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.schemas.chat import ChatRequest, ChatResponse, ConversationRequest
 
 
 class GroqProvider(BaseProvider):
@@ -42,6 +42,9 @@ class GroqProvider(BaseProvider):
             "temperature": request.temperature,
             "max_completion_tokens": request.max_tokens
         }
+
+        if isinstance(request, ConversationRequest):
+            payload["messages"] = [m.model_dump() for m in request.messages]
 
         start_time = time.perf_counter()
 
@@ -93,6 +96,11 @@ class GroqProvider(BaseProvider):
             if not isinstance(usage, dict):
                 raise InvalidProviderResponseError("Groq returned invalid token usage")
 
+            reason = choice.get("finish_reason")
+            finish_reason = reason if reason in ("stop", "length") else None
+            if isinstance(request, ConversationRequest) and finish_reason is None:
+                raise InvalidProviderResponseError("Unsupported Groq finish reason")
+
             return ChatResponse(
                 provider=self.name,
                 model=model,
@@ -100,7 +108,8 @@ class GroqProvider(BaseProvider):
                 latency_ms=round(latency_ms, 2),
                 input_tokens=usage.get("prompt_tokens"),
                 output_tokens=usage.get("completion_tokens"),
-                total_tokens=usage.get("total_tokens")
+                total_tokens=usage.get("total_tokens"),
+                finish_reason=finish_reason
             )
 
         except (InvalidProviderResponseError, ProviderContentRejectedError):
