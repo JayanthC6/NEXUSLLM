@@ -1,336 +1,191 @@
-# NexusLLM
+# NexusLLM · v1.0
 
-**A resilient, multi-provider LLM gateway with intelligent routing, deadline-aware fallbacks, Redis caching, and a developer observability console.**
+**A resilient, multi-provider LLM gateway with intelligent routing, native streaming, tenant access, and a developer observability console.**
 
-NexusLLM provides a unified FastAPI interface for Gemini and Groq. Rather than calling each model API directly, a client sends a request to the gateway, which manages provider selection, retries, circuit breaker state, caching and request telemetry.
-
-The project is a locally verified, full-stack MVP focused on LLM infrastructure and reliability engineering. It is not a hosted production service or a model-training project.
+NexusLLM sits between applications and Gemini/Groq. It provides a unified gateway for generation, handles eligible upstream failures, and records operational metadata. It is a full-stack LLM infrastructure portfolio project, not a model-training project or a production SLA-backed service.
 
 ## Features
 
-- **Unified LLM API:** asynchronous provider adapters and a normalized request/response contract.
-- **Smart routing:** automatic provider selection, explicit provider preference, and prioritization of eligible recovery probes.
-- **Resilient fallback:** retry eligibility checks, circuit breaker state, per-attempt timeouts, and a shared gateway deadline with time reserved for another provider.
-- **Redis:** response caching with TTL and request rate limiting.
-- **PostgreSQL:** persistent gateway request metadata and historical analytics, using SQLAlchemy and Alembic.
-- **Observability:** live circuit and provider metrics, history, latency trends, cache statistics and estimated token costs.
-- **Developer console:** seven React pages, shared navigation, SVG routing visualization, and persistent Light, Dark and System themes.
-- **Read-only configuration:** a deliberately allowlisted endpoint exposes runtime settings without provider keys, database credentials or connection URLs.
+- **Multi-provider routing** — Gemini and Groq adapters, automatic routing, explicit provider preference, retry and fallback within shared deadlines.
+- **Resilience** — circuit breaker (closed, open, half-open), controlled recovery probes, provider timeouts and retry eligibility. Streaming never switches providers after visible text has been emitted.
+- **Native SSE streaming** — incremental text, time to first text, cancellation, partial-output retention, provider-reported finish reason and token usage.
+- **Redis** — TTL response caching for eligible buffered requests, per-client and per-tenant rate limits, optional shared public-demo request caps.
+- **PostgreSQL** — persisted request metadata, analytics, estimated cost reporting and isolated tenant usage; SQLAlchemy and Alembic migrations.
+- **Tenant access** — administrator-issued, revocable API keys stored as digests; per-tenant quota and isolated usage. No public key registration.
+- **OpenAI-compatible text API** — model aliases, chat completions, streaming and reported usage, usable through the Python SDK against the gateway.
+- **Developer console** — eight routes, response details, request path, Markdown code copy, runnable request/SDK examples, correlation IDs, responsive navigation and light/dark/system themes.
+- **Observability** — opt-in Prometheus, Grafana and OpenTelemetry/Tempo for gateway metrics, traces and structured correlation logs.
+- **Deployment** — single Docker image serving React and FastAPI; optional passwordless, bounded public portfolio demo with protected administration.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    User["Client / developer console"] --> API["FastAPI"]
-
-    API --> Chat["Chat API"]
-    Chat --> Redis[("Redis: cache / rate limit")]
-    Chat --> Gateway["Async gateway service"]
-    Gateway --> Routing["Routing policy / retry / circuit breaker"]
-    Gateway --> Gemini["Gemini adapter"]
-    Gateway --> Groq["Groq adapter"]
-    Gemini --> GM["Gemini API"]
-    Groq --> GQ["Groq API"]
-
-    Chat --> DB[("PostgreSQL: request history")]
-    Gateway --> Live["In-process provider metrics"]
-    API --> Analytics["Analytics / monitoring / settings APIs"]
-    Analytics --> DB
-    Analytics --> Live
-    Analytics --> Redis
-    Analytics --> Routing
+    Visitor["Developer console / Swagger"] --> Native["Native chat + SSE"]
+    SDK["Client with tenant key"] --> Compat["OpenAI-compatible / tenant API"]
+    Admin["Administrator"] --> Keys["Tenant/key management"]
+    Native --> Quota["Redis admission / rate limits"]
+    Compat --> Quota
+    Quota --> Gateway["Async gateway"]
+    Gateway --> Cache[("Redis response cache")]
+    Gateway --> Routing["Routing / retry / circuit breaker"]
+    Routing --> Gemini["Gemini"]
+    Routing --> Groq["Groq"]
+    Gateway --> DB[("PostgreSQL metadata")]
+    Keys --> DB
+    DB --> Analytics["Read-only analytics / console"]
+    Gateway --> Metrics["Prometheus metrics"]
+    Gateway --> Traces["OpenTelemetry → Tempo"]
+    Metrics --> Grafana["Grafana"]
+    Traces --> Grafana
 ```
 
-The diagram shows logical component relationships, rather than a timestamped execution trace. See [Architecture and reliability design](docs/architecture.md) for the request lifecycle, failure handling and data semantics.
+Logical components, not an event-by-event trace. Streaming bypasses the response cache. Tenant and console authentication/usage are distinct. See [architecture](docs/architecture.md), [streaming](docs/STREAMING.md), and [observability](docs/OBSERVABILITY.md).
 
 ## Technology stack
 
 | Layer | Technologies |
 | --- | --- |
 | Backend | Python, FastAPI, Pydantic, HTTPX, asyncio |
-| LLM providers | Google Gemini, Groq |
-| Cache and rate limiting | Redis |
+| Providers | Gemini, Groq |
+| Caching and quotas | Redis |
 | Persistence | PostgreSQL, SQLAlchemy, asyncpg, Alembic |
-| Frontend | React, TypeScript, Vite, Tailwind CSS, TanStack Query, Axios, React Router, Lucide |
-| Visualization | SVG and CSS, data-driven charts |
-| Local infrastructure | Docker Compose for Redis and PostgreSQL |
-| API documentation | FastAPI OpenAPI / Swagger UI |
+| UI | React, TypeScript, Vite, Tailwind CSS, TanStack Query, Axios, React Router, Lucide |
+| Telemetry | Prometheus, Grafana, OpenTelemetry, Tempo |
+| Packaging and CI | Docker Compose, GitHub Actions, pytest, Node test runner, ESLint |
 
-## Developer console
+## Run locally
 
-| Page | Purpose |
-| --- | --- |
-| Overview | Gateway KPIs, provider circuits, routing orbit and recent requests |
-| LLM Playground | Submit prompts with provider preference, temperature, max tokens and optional caching |
-| Providers | Compare configured/observed models, circuit settings, live and historical provider metrics |
-| Live Monitoring | Gateway liveness, circuit state, Redis counters, rate limiting and hourly/daily trends |
-| Request Logs | Server-filtered, paginated PostgreSQL history with per-request routing details |
-| Cost & Usage | Recorded token counts, estimated costs, cost coverage and historical charts |
-| Settings | Read-only runtime configuration and editable local appearance preferences |
-
-A clean screenshot capture checklist is provided in [docs/screenshots](docs/screenshots/README.md).
-
-## Local setup
-
-The following commands are for Windows PowerShell. Install Python, Node.js/npm, Git and Docker Desktop before starting; use versions compatible with the dependency manifests in the repository.
-
-### 1. Clone the repository
+Windows PowerShell. Install Docker Desktop, Git, Python 3.12+ and Node.js 22.18+ (Node is needed for separate frontend development and tests).
 
 ```powershell
 git clone https://github.com/JayanthC6/NEXUSLLM.git NexusLLM
 cd NexusLLM
 ```
 
-If the repository is already cloned, run the remaining commands from the existing project root.
-
-### 2. Configure secrets and start the infrastructure
-
-Create the root `.env` from the supplied example if it does not already exist:
+If already cloned, use the existing project folder instead. If the files do not already exist, create root `.env` and `backend/.env` from their respective `.env.example`. Set the root PostgreSQL password and matching backend local password; supply your own Gemini/Groq keys. Set a strong independent `NEXUS_ADMIN_KEY` if tenant access is needed. **Never overwrite existing secrets or delete database volumes.**
 
 ```powershell
-Copy-Item .env.example .env
-```
-
-Edit the root `.env` and choose a local PostgreSQL password:
-
-```dotenv
-POSTGRES_PASSWORD=replace_with_a_local_password
-```
-
-Start the two infrastructure services:
-
-```powershell
-docker compose up -d
+docker compose up --build -d
 docker compose ps
 ```
 
-| Service | Host address | Container image |
-| --- | --- | --- |
-| Redis | `127.0.0.1:6389` | `redis:7-alpine` |
-| PostgreSQL | `127.0.0.1:15433` | `postgres:16-alpine` |
+The image builds React, applies Alembic migrations and serves the frontend/API together. The default console port is 5174; set `NEXUS_WEB_PORT=8181` in the root .env if necessary.
 
-Both ports are bound to loopback. Named volumes preserve local data across container restarts. Wait for healthy container status. The PostgreSQL password is applied when a new data directory is initialized; changing the environment variable alone does not reset the password of an existing database volume.
+| Service | Local address |
+| --- | --- |
+| Developer console | http://localhost:5174 (or your configured port) |
+| Swagger | http://localhost:5174/gateway/docs |
+| Health probe | http://localhost:5174/healthz |
+| PostgreSQL | 127.0.0.1:15433 |
+| Redis | 127.0.0.1:6389 |
 
-### 3. Configure and start FastAPI
-
-Open a terminal in the backend folder:
-
-```powershell
-cd backend
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-If the virtual environment already exists, activate it instead of recreating it.
-
-Create `backend/.env` using the backend's example file as a starting point. The minimum required credentials and the local connection settings are:
-
-```dotenv
-GEMINI_API_KEY=your_gemini_api_key
-GROQ_API_KEY=your_groq_api_key
-DB_PASSWORD=your_chosen_local_postgres_password
-
-GEMINI_MODEL=gemini-3.1-flash-lite
-GROQ_MODEL=openai/gpt-oss-20b
-
-DB_HOST=127.0.0.1
-DB_PORT=15433
-DB_NAME=nexusllm
-DB_USER=nexusllm_user
-REDIS_URL=redis://127.0.0.1:6389/0
-```
-
-The value of `DB_PASSWORD` must match your initialized PostgreSQL credentials. Use your own provider API keys. The listed model IDs are the locally verified configuration at the time of development; provider availability can change.
-
-Apply database migrations and start the API:
+For Grafana/Prometheus/Tempo, follow [OBSERVABILITY.md](docs/OBSERVABILITY.md) and use the same two Compose files whenever managing that stack:
 
 ```powershell
-alembic upgrade head
-uvicorn app.main:app --reload --host 127.0.0.1 --port 9000
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build -d
 ```
 
-- API: http://127.0.0.1:9000
-- Swagger UI: http://127.0.0.1:9000/docs
-- OpenAPI JSON: http://127.0.0.1:9000/openapi.json
+Use `docker compose stop` (or the same two-file command with `stop`) to stop without deleting persisted data. See [DOCKER-SETUP.md](DOCKER-SETUP.md) for restart and separate development workflows.
 
-### 4. Configure and start React
+## Developer console
 
-In a separate terminal, navigate to `NexusLLM/frontend`:
+| Page | What it demonstrates |
+| --- | --- |
+| Overview | KPIs, provider circuit state, routing visualization, recent requests |
+| LLM Playground | Auto/explicit routing, buffered or streaming response, cache, latency, tokens, finish reason and developer examples |
+| Providers | Configured models, circuit states, live and historical statistics |
+| Live Monitoring | Gateway liveness and telemetry |
+| Request Logs | Filtered, paginated request metadata and routing outcomes |
+| Cost & Usage | Recorded provider tokens, estimated costs, missing-data coverage |
+| API Keys | Administrator-only tenant creation, quotas, issuance/revocation and usage |
+| Settings | Allowlisted runtime settings and appearance preferences |
 
-```powershell
-npm ci
-```
-
-Create `frontend/.env` if it doesn't already exist:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Verify the values:
-
-```dotenv
-VITE_API_BASE_URL=http://127.0.0.1:9000
-VITE_API_DOCS_URL=http://127.0.0.1:9000/docs
-```
-
-```powershell
-npm run dev
-```
-
-Open **http://localhost:5174**. Vite is configured to use port 5174. Keep FastAPI and both Docker services running.
-
-> The frontend only contains public API URLs. Never put Gemini/Groq credentials or database secrets in Vite environment variables.
+API Documentation opens Swagger. [Developer experience](docs/DEVELOPER-EXPERIENCE.md) explains request/trace correlation and SDK examples.
 
 ## API reference
 
-All URLs below are relative to the FastAPI base URL.
+The combined image mounts the API under `/gateway`; the standalone FastAPI app uses the same routes without that prefix.
 
-| Method | Endpoint | Purpose |
+| Method | Relative API path | Purpose |
 | --- | --- | --- |
-| GET | `/` | Service metadata |
-| GET | `/health` | Application liveness |
-| POST | `/api/v1/chat` | Generate an LLM response |
-| GET | `/api/v1/providers` | Registered providers |
-| GET | `/api/v1/circuits` | Circuit states and recovery flags |
-| GET | `/api/v1/metrics` | Live provider, cache and rate-limit telemetry |
-| GET | `/api/v1/analytics/overview` | Historical gateway KPIs |
-| GET | `/api/v1/analytics/providers` | Historical final-provider aggregates |
-| GET | `/api/v1/analytics/requests` | Filtered and paginated request history |
-| GET | `/api/v1/analytics/timeseries` | Hourly or daily recorded buckets |
-| GET | `/api/v1/analytics/costs` | Recorded token estimates, costs and coverage |
-| GET | `/api/v1/settings` | Allowlisted public runtime configuration |
+| GET | `/`, `/health` | Version, demo mode/limits and liveness |
+| POST | `/api/v1/chat` | Buffered console generation |
+| POST | `/api/v1/chat/stream` | Native SSE generation |
+| GET | `/api/v1/providers`, `/api/v1/circuits`, `/api/v1/metrics` | Provider, circuit and live metrics |
+| GET | `/api/v1/analytics/{overview,providers,requests,timeseries,costs}` | Historical metadata |
+| GET | `/api/v1/settings` | Filtered runtime configuration |
+| GET/POST | `/api/v1/admin/tenants/...` | Administrator-key protected control plane |
+| POST | `/api/v1/tenant/chat` | Tenant-authenticated generation |
+| GET | `/api/v1/tenant/usage` | Tenant's own usage |
+| GET | `/v1/models` | Tenant-authenticated model alias listing |
+| POST | `/v1/chat/completions` | Tenant-authenticated OpenAI-compatible text completion |
 
-The interactive Swagger UI is the authoritative description of request and response schemas.
+The Swagger/OpenAPI schema describes exact fields. See [tenant access](docs/TENANT-ACCESS.md) and [OpenAI compatibility](docs/OPENAI-COMPAT.md).
 
-### Example chat request
+Example console request (local or public demo; private hosted mode also requires Basic authentication):
 
 ```powershell
 $body = @{
     prompt = "Explain API gateways in one sentence."
     provider = "auto"
     temperature = 0.2
-    max_tokens = 256
+    max_tokens = 128
     use_cache = $false
 } | ConvertTo-Json
 
-Invoke-RestMethod `
-    -Uri "http://127.0.0.1:9000/api/v1/chat" `
-    -Method POST `
-    -ContentType "application/json" `
-    -Body $body
+Invoke-RestMethod -Uri "http://localhost:5174/gateway/api/v1/chat" -Method POST -ContentType "application/json" -Body $body
 ```
 
-This sends a real upstream LLM request and may consume provider quota or credits. The response includes provider, model, content, provider/gateway latency, cache-hit flag, fallback flag, attempted/skipped provider arrays, retry count and token counts where available.
+This sends a real upstream request and can consume credits. Explicit provider selection is a preference, not strict pinning. Streaming bypasses the cache.
 
-Explicit provider preferences are not strict provider pinning: the other provider may be attempted if the preferred provider has an eligible failure.
-
-Example read-only analytics requests:
+SDK example, using a tenant key issued in API Keys (activate the backend venv and install the dev requirements):
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:9000/api/v1/analytics/overview?days=7"
-Invoke-RestMethod "http://127.0.0.1:9000/api/v1/analytics/requests?days=7&page=1&page_size=20&status_code=429"
-Invoke-RestMethod "http://127.0.0.1:9000/api/v1/analytics/timeseries?days=7&interval=day"
-Invoke-RestMethod "http://127.0.0.1:9000/api/v1/settings"
+cd backend
+python examples/openai_stream_demo.py --model nexus-gemini
+python examples/openai_stream_demo.py --model nexus-groq
 ```
 
-### Default runtime configuration
+The script prompts privately for the tenant key; it reads the local configured web port. The aliases are `nexus-auto`, `nexus-gemini`, and `nexus-groq`. Copying developer examples does not execute a request.
 
-| Setting | Default |
-| --- | --- |
-| Provider models | Gemini 3.1 Flash-Lite, Groq gpt-oss-20b |
-| HTTP request timeout | 30 s |
-| Provider attempt timeout | 8 s |
-| Gateway service deadline | 20 s |
-| Maximum retries per provider | 1 (in addition to the first attempt) |
-| Retry base delay | 0.5 s |
-| Failure threshold | 3 |
-| Circuit recovery cooldown | 30 s |
-| Cache enabled / TTL | True / 300 s |
-| Rate limiting enabled | True |
-| Rate limit / window | 10 requests / 60 s |
+## Hosted demo and security
 
-These are the verified local default values, not immutable constants. Environment overrides take effect through backend settings. Query `GET /api/v1/settings` to inspect effective configuration.
+Normal hosted deployments require strong server-side Basic credentials with separate admin and tenant authentication. The optional public demo opens the documented console/read-only surfaces and enables both chat modes without a login, while protecting the admin API with its independent key and the tenant APIs with bearer authentication. The default shared demo budget is **30 admitted requests per 24-hour fixed window, 6/minute globally, and 3/minute per client; 2,000 prompt characters and 1,024 requested output tokens**. Both chat paths enforce these limits before upstream generation, including direct Swagger calls. Missing Redis fails closed.
 
-## Project layout
-
-```text
-NexusLLM/
-├── backend/
-│   ├── app/
-│   │   ├── api/             # Chat, analytics and settings routers
-│   │   ├── core/            # Configuration, database, Redis, pricing
-│   │   ├── models/          # Database models
-│   │   ├── providers/       # Provider abstractions and adapters
-│   │   ├── schemas/         # Pydantic contracts
-│   │   ├── services/        # Gateway, routing, retry, circuits, metrics
-│   │   └── main.py
-│   ├── alembic/
-│   ├── tests/              # Manual integration scripts
-│   ├── alembic.ini
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── api/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   ├── types/
-│   │   └── utils/
-│   ├── package.json
-│   ├── package-lock.json
-│   └── vite.config.ts
-├── docs/
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-└── README.md
-```
-
-Generated and private files are intentionally omitted from the diagram.
+**Before enabling public mode**, use a dedicated demo database, Redis and provider credentials, configure provider-side spending/quota controls, and use HTTPS. Visitors share demo-only analytics and may send prompts to the model providers. Do not submit sensitive data. Do not publish administrator keys or tenant keys. These limits bound admitted anonymous requests, not the exact monetary bill; retry/fallback attempts and upstream billing may differ. Quota windows depend on retained Redis counters. See [DEPLOYMENT.md](docs/DEPLOYMENT.md) for configuration, validation and the shutoff switch.
 
 ## Verification
 
-The local build and ESLint validation passed after resolving React Fast Refresh export errors. Redis connectivity, cache round-trip, PostgreSQL connectivity, real Gemini/Groq generation, simulated provider failure/fallback, circuit recovery, API analytics and the seven connected frontend pages were exercised during development.
+Development evidence includes real Gemini/Groq calls, Redis cache miss/hit, fallback and circuit recovery, native SSE completion/cancellation, SDK demos for both providers, and matching structured logs, Prometheus metrics and Tempo traces from the local Docker stack.
 
-Run the three local infrastructure checks without hitting upstream model APIs:
-
-```powershell
-# From backend/ with the virtual environment active
-python -m tests.test_redis_manual
-python -m tests.test_cache_manual
-python -m tests.test_database_manual
-```
-
-Frontend checks:
+Automated checks (run before merging):
 
 ```powershell
-# From frontend/
+cd backend
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m pytest --cov --cov-report=term-missing --cov-fail-under=90
+cd ../frontend
+npm ci
+npm test
 npm run lint
 npm run build
 ```
 
-See [Testing and verification](docs/testing.md) for the verification scope and reproducible test descriptions.
+The v1.0 package was verified in the development workspace with **238 passing backend tests, 95.38% scoped coverage, 16 passing frontend tests, clean ESLint and a successful TypeScript/Vite build**. The new public-mode tests include both chat routes, authenticated boundaries, over-limit rejection, body bounds, SSE and Redis failure behavior. The isolated PostgreSQL/Redis integration script exercises real Redis admission in CI; the release's Docker/hosted smoke checks must still be run. No real upstream calls are made by the automated tests.
 
-## Limitations and future work
+See [testing](docs/testing.md), [release steps](docs/RELEASE.md), and [deployment](docs/DEPLOYMENT.md).
 
-- The gateway currently integrates two model providers; it can be extended by implementing additional adapters.
-- Circuit states and live provider telemetry are process-local. PostgreSQL history persists, but this MVP has not demonstrated distributed circuit coordination or multi-instance routing consistency.
-- The retry system is deadline-aware, but the gateway-service deadline does not imply the complete HTTP request (including Redis, logging and database work) always finishes within the same bound.
-- Retries and fallback attempts can increase token usage, latency and actual provider charges.
-- Recorded costs are estimates using configured model pricing. Requests with missing cost data are excluded from the sum; failed upstream attempts and retries may not be fully accounted for.
-- Per-provider P95, provider-level input/output token splits, and a fully timed per-attempt trace are not exposed by the current API. The frontend does not fabricate those values.
-- Current monitoring uses polling, not a real-time streaming or distributed tracing platform.
-- This project has been validated locally; it has not established production throughput, SLA, or high-availability guarantees through load tests.
-- The developer console is intended for local use. Authentication/authorization, tenant-aware isolation, private deployment controls and a comprehensive automated integration suite are important next steps before public exposure.
+## Limitations
 
-## Security
-
-Keep all actual `.env` files, API credentials, database secrets and connection strings out of source control. Example files contain placeholders only. The settings endpoint uses explicit response fields and does not serialize the private configuration object.
-
-Keep the local backend and infrastructure bound to loopback unless appropriate authentication, authorization and deployment protections are implemented. Do not submit sensitive or production data to upstream LLM providers without a suitable data-handling policy.
+- Two providers, text chat only. The OpenAI-compatible API is a documented subset, not full API parity.
+- Circuit states and live telemetry are single-process; no demonstrated distributed coordination or high-availability SLA.
+- Persistence/telemetry, buffering and downstream network work can extend HTTP lifetime beyond the routing deadline.
+- Cost estimates use configured pricing and known token usage, not the provider invoice. Interrupted, failed or retried upstream work may still be billed.
+- Grafana/Prometheus/Tempo overlay is local-only; traces require enabled instrumentation. No production throughput or cost savings guarantee.
+- Public demo is an intentionally small portfolio evaluation environment, not an unrestricted public LLM service. No billing system or public self-service registration.
 
 ## Author
 
-Jayanth - [GitHub](https://github.com/JayanthC6)
+Jayanth — [GitHub](https://github.com/JayanthC6)

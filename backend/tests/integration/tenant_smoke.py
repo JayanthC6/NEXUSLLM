@@ -139,7 +139,34 @@ async def main():
             assert (await client.post(demo_stream, headers=auth(ke["token"]), json={"prompt":"integration"})).status_code == 401
             console = await client.post(demo_stream, headers={"Authorization":basic}, json={"prompt":"integration","provider":"gemini"})
             assert console.status_code == 200 and '"type":"done"' in console.text
-            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary, OpenAI-compatible routes, native streaming")
+            # Enable only within this isolated integration process. Exercise both
+            # console routes and verify the real atomic Redis quota across clients.
+            settings.NEXUS_PUBLIC_DEMO = True
+            settings.DEMO_DAILY_REQUESTS = 3
+            settings.DEMO_MINUTE_REQUESTS = 3
+            settings.DEMO_CLIENT_MINUTE_REQUESTS = 1
+            try:
+                assert (await client.get("/")).status_code == 200
+                assert (await client.get(root)).status_code == 401
+                assert (await client.get(root, headers={"X-Nexus-Admin-Key": admin["X-Nexus-Admin-Key"]})).status_code == 200
+                assert (await client.get(models)).status_code == 401
+                streamed_public = await client.post(demo_stream, json={"prompt":"public integration","provider":"gemini"})
+                assert streamed_public.status_code == 200 and '"type":"done"' in streamed_public.text
+                too_many = await client.post(demo_stream, json={"prompt":"public integration","provider":"gemini"})
+                assert too_many.status_code == 429 and int(too_many.headers["retry-after"]) > 0
+
+                async def distinct_client(index):
+                    transport = httpx.ASGITransport(app=app, client=(f"192.0.2.{index}", 12345))
+                    async with httpx.AsyncClient(transport=transport, base_url="http://test") as other:
+                        return await other.post("/gateway/api/v1/chat", json={"prompt":"public integration","provider":"gemini"})
+
+                results = await asyncio.gather(*(distinct_client(i) for i in range(1, 9)))
+                assert sorted(r.status_code for r in results) == [200, 200] + [429]*6
+                assert int(await redis_client.get("nexusllm:{public-demo}:v1:day")) == 3
+                assert 0 < await redis_client.ttl("nexusllm:{public-demo}:v1:day") <= 86400
+            finally:
+                settings.NEXUS_PUBLIC_DEMO = False
+            print("PASS: migration, real Redis quota/cache, PostgreSQL usage, revocation, tenant isolation, hosted authentication boundary, OpenAI-compatible routes, native streaming, public demo quota")
     finally:
         gateway_service.providers["gemini"].stream = original_stream
         gateway_service.generate = original

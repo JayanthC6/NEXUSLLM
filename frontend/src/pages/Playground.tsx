@@ -299,6 +299,17 @@ export default function Playground() {
       gatewayApi.providers(signal),
   })
 
+  const info = useQuery({
+    queryKey: ['gateway-info'],
+    queryFn: ({ signal }) => gatewayApi.info(signal),
+    staleTime: 60000,
+  })
+  const limits = info.data?.public_demo ? info.data.demo_limits : null
+  const maxAllowedTokens = limits?.max_tokens ?? MAX_TOKENS
+  const promptLength = Array.from(prompt).length
+  const validPrompt = prompt.trim().length > 0 &&
+    (!limits || promptLength <= limits.max_prompt_chars)
+
   const registered = providers.data?.providers ?? []
 
   const tokenCount = Number(maxTokens)
@@ -306,7 +317,7 @@ export default function Playground() {
   const validTokens =
     Number.isInteger(tokenCount) &&
     tokenCount >= 1 &&
-    tokenCount <= MAX_TOKENS
+    tokenCount <= maxAllowedTokens
 
   const validProvider =
     registered.length > 0 &&
@@ -321,7 +332,7 @@ export default function Playground() {
     !providers.isError &&
     validProvider &&
     validTokens &&
-    prompt.trim().length > 0
+    validPrompt
 
   const result = mutation.data
   const draftRequest: ChatRequest = buildChatRequest(prompt, provider, temperature, tokenCount, useCache, streaming)
@@ -526,7 +537,7 @@ export default function Playground() {
                 className="playground-input mono"
                 type="number"
                 min={1}
-                max={MAX_TOKENS}
+                max={maxAllowedTokens}
                 step={1}
                 required
                 value={maxTokens}
@@ -539,7 +550,7 @@ export default function Playground() {
               {!validTokens && (
                 <p className="playground-error-text">
                   Enter an integer from 1 to{' '}
-                  {MAX_TOKENS}.
+                  {maxAllowedTokens}.
                 </p>
               )}
             </div>
@@ -635,12 +646,19 @@ export default function Playground() {
                   if (canRun) event.currentTarget.form?.requestSubmit()
                 }
               }}
-              aria-describedby="prompt-shortcut"
+              aria-describedby={limits ? "prompt-shortcut demo-prompt-limit" : "prompt-shortcut"}
+              aria-invalid={!!limits && promptLength > limits.max_prompt_chars}
               rows={4}
               className="prompt-input"
               required
             />
 
+            {limits && (
+              <p id="demo-prompt-limit" className={promptLength > limits.max_prompt_chars ? 'playground-error-text' : 'playground-caption'}>
+                {promptLength} / {limits.max_prompt_chars} characters · up to {limits.max_tokens} requested tokens.
+                {' '}{limits.client_requests_per_minute} requests/minute per client, {limits.requests_per_minute} shared/minute.
+              </p>
+            )}
             <div className="playground-actions">
               <span id="prompt-shortcut" className="playground-caption shortcut-hint">
                 Ctrl / ⌘ + Enter to run
@@ -808,7 +826,7 @@ export default function Playground() {
             )}
             {cancelled && !result && <p className="playground-caption">Generation stopped. Any received text is incomplete.</p>}
             {finish?.warning && (
-              <p className="inline-warning" role="status">The provider reached its token limit. This response may be incomplete. Increase maximum tokens or ask for a shorter answer before running again.</p>
+              <p className="inline-warning" role="status">The provider reached its token limit. This response may be incomplete. Ask for a shorter answer or increase maximum tokens within the allowed limit before running again.</p>
             )}
             {copyState === 'failed' && (
               <p

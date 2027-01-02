@@ -12,6 +12,8 @@ from app.api.tenants import admin_router, tenant_router
 from app.api.openai_compat import router as openai_router
 
 from app.core.database import close_database
+from app.core.config import settings
+from app.core.public_demo import PublicDemoBodyLimit, demo_limits
 from app.core.observability import ObservabilityMiddleware, start_observability, stop_observability
 from app.core.redis_client import redis_client
 
@@ -52,7 +54,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="NexusLLM",
     description="Intelligent LLM Gateway with Smart Fallbacks",
-    version="0.1.0",
+    version=settings.APP_VERSION,
     lifespan=lifespan
 )
 
@@ -74,6 +76,7 @@ app.add_middleware(
 )
 
 
+app.add_middleware(PublicDemoBodyLimit)
 app.add_middleware(ObservabilityMiddleware)
 
 
@@ -91,7 +94,9 @@ async def root():
 
     return {
         "service": "NexusLLM",
-        "version": "0.1.0",
+        "version": settings.APP_VERSION,
+        "public_demo": settings.NEXUS_PUBLIC_DEMO,
+        "demo_limits": demo_limits(),
         "message": "LLM Gateway is running"
     }
 
