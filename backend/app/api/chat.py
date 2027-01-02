@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 
 from app.core.config import settings
+from app.api.streaming import start_stream
 from app.core.exceptions import AllProvidersFailedError
 
 from app.schemas.chat import GatewayRequest, ChatResponse
@@ -35,6 +36,13 @@ async def chat(
 ):
 
     return await execute_chat(request, http_request)
+
+
+@router.post("/chat/stream", responses={200: {"content": {"text/event-stream": {}}}})
+async def chat_stream(request: GatewayRequest, http_request: Request):
+    if request.use_cache:
+        raise HTTPException(status_code=400, detail="Streaming does not support response caching")
+    return await start_stream(request, http_request)
 
 
 async def execute_chat(

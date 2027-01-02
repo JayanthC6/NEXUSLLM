@@ -1,5 +1,6 @@
 import time
 import httpx
+from app.providers.streaming import upstream_events, parse_gemini
 
 from app.core.config import settings
 from app.core.exceptions import (
@@ -16,9 +17,7 @@ class GeminiProvider(BaseProvider):
     def name(self) -> str:
         return "gemini"
 
-    async def generate(   
-        self, request: ChatRequest
-    ) -> ChatResponse:
+    def _request(self, request: ChatRequest):
 
         model = settings.GEMINI_MODEL
 
@@ -58,6 +57,17 @@ class GeminiProvider(BaseProvider):
             ]
             if system_messages:
                 payload["systemInstruction"] = {"parts": [{"text": text} for text in system_messages]}
+
+        return model, url, headers, payload
+
+    def stream(self, request: ChatRequest):
+        model, url, headers, payload = self._request(request)
+        url = url.replace(":generateContent", ":streamGenerateContent")
+        params = {"alt": "sse"}
+        return parse_gemini(upstream_events(url, headers, payload, params), model)
+
+    async def generate(self, request: ChatRequest) -> ChatResponse:
+        model, url, headers, payload = self._request(request)
 
         start_time = time.perf_counter()
 

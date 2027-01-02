@@ -14,6 +14,11 @@ MODEL_ALIASES: dict[str, Literal["auto", "gemini", "groq"]] = {
 }
 
 
+class StreamOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    include_usage: bool = False
+
+
 class CompletionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: ModelAlias
@@ -21,11 +26,14 @@ class CompletionRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0, le=1)
     max_tokens: TokenLimit | None = None
     max_completion_tokens: TokenLimit | None = None
-    stream: Literal[False] = False
+    stream: bool = False
+    stream_options: StreamOptions | None = None
     n: Literal[1] = 1
 
     @model_validator(mode="after")
     def validate_conversation(self):
+        if self.stream_options is not None and not self.stream:
+            raise ValueError("stream_options requires stream=true")
         if self.max_tokens is not None and self.max_completion_tokens is not None:
             raise ValueError("Specify only one token limit")
         if sum(len(message.content) for message in self.messages) > 20000:

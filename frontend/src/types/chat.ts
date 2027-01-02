@@ -21,6 +21,7 @@ export interface ChatResponse {
   input_tokens: number | null
   output_tokens: number | null
   total_tokens: number | null
+  ttft_ms?: number
 }
 
 export interface ChatResult {

@@ -70,7 +70,7 @@ async def test_completion_response_and_tenant_accounting(system):
 
 
 @pytest.mark.parametrize("overrides", [
-    {"stream": True}, {"model": "gpt-nonexistent"}, {"messages": []},
+    {"stream_options": {"include_usage": True}}, {"model": "gpt-nonexistent"}, {"messages": []},
     {"messages": [{"role": "tool", "content": "unsupported"}]},
     {"messages": [{"role": "user", "content": [{"type": "text", "text": "unsupported"}]}]},
     {"messages": [{"role": "assistant", "content": "bad"}]},
@@ -209,6 +209,7 @@ async def test_packaged_auth_allowlist(monkeypatch, tmp_path):
         assert (await client.get("/")).status_code == 401
         assert (await client.get("/gateway/api/v1/admin/tenants")).status_code == 401
         assert (await client.get("/gateway/docs")).status_code == 401
+        assert (await client.post("/gateway/api/v1/chat/stream", json={"prompt":"test"})).status_code == 401
         assert (await client.get("/healthz")).status_code == 200
 
 

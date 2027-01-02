@@ -1,7 +1,10 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, useRef, useEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { generateChat } from '../api/chat'
+import { streamChat, type StreamProgress } from '../api/stream'
+import type { ChatRequest } from '../types/chat'
 
+// This hook is called by the provider above the page routes.
 export function usePlaygroundState() {
   const queryClient = useQueryClient()
 
@@ -10,15 +13,29 @@ export function usePlaygroundState() {
   const [maxTokens, setMaxTokens] = useState('1024')
   const [useCache, setUseCache] = useState(false)
   const [prompt, setPrompt] = useState('')
-
   const [copyState, setCopyState] =
     useState<'idle' | 'copied' | 'failed'>('idle')
 
+  const [streaming, setStreaming] = useState(false)
+  const [progress, setProgress] = useState<StreamProgress | null>(null)
+  const [cancelled, setCancelled] = useState(false)
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
+
+  // Keep the mutation observer alive while navigating between pages.
   const mutation = useMutation({
-    mutationFn: generateChat,
+    mutationFn: async ({ request, stream }: { request: ChatRequest; stream: boolean }) => {
+      if (!stream) return generateChat(request)
+      const active = new AbortController()
+      controller.current = active
+      try {
+        return await streamChat(request, active.signal, setProgress)
+      } finally {
+        controller.current = null
+      }
+    },
     retry: false,
     gcTime: 0,
-
     onSettled: () => {
       for (const key of [
         'overview',
@@ -26,14 +43,31 @@ export function usePlaygroundState() {
         'circuits',
         'live-metrics',
       ]) {
-        void queryClient.invalidateQueries({
-          queryKey: [key],
-        })
+        void queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
   })
 
+  function run(request: ChatRequest) {
+    setProgress(null)
+    setCancelled(false)
+    mutation.mutate({ request, stream: streaming })
+  }
+
+  function stop() {
+    if (!controller.current) return
+    setCancelled(true)
+    controller.current.abort()
+  }
+
+  function reset() {
+    setProgress(null)
+    setCancelled(false)
+    mutation.reset()
+  }
+
   return {
+    streaming, setStreaming, progress, cancelled, run, stop, reset,
     provider,
     setProvider,
     temperature,

@@ -1,10 +1,10 @@
-# NexusLLM v0.5A — OpenAI-compatible text API
+# NexusLLM v0.5 — OpenAI-compatible text API
 
 ## Purpose
 
 An application using the OpenAI Python SDK can send text conversations to NexusLLM by changing its base URL, API key and model alias. NexusLLM does not forward requests to the OpenAI service and does not require an OpenAI account or OpenAI API key. Its existing Gemini and Groq adapters handle the generation.
 
-The compatibility routes reuse the existing tenant authentication, Redis request quota, resilient routing and PostgreSQL usage logging pipeline. The developer console and its existing endpoints are unchanged. No migration or new production dependency is needed.
+The compatibility routes reuse the existing tenant authentication, Redis request quota, resilient routing and PostgreSQL usage logging pipeline. The legacy non-streaming console and endpoints remain supported. For native streaming, see [STREAMING.md](STREAMING.md). No migration or new production dependency is needed.
 
 ## Install from the project root
 
@@ -61,11 +61,11 @@ Supported fields:
 - `messages` (plain-text system/user/assistant; optional leading system messages followed by alternating user and assistant turns ending in user). Maximum 64 messages and 20,000 characters in total. The client supplies history each time; no conversation state is stored.
 - `temperature` (0–1, default 0.7).
 - `max_completion_tokens` or legacy `max_tokens` (choose one, 1–4096, default 512). This maps to the existing upstream provider limit; provider-specific token accounting semantics may differ.
-- `n=1` and `stream=false` only.
+- `n=1`; `stream=false` (default) or `stream=true`. Optional `stream_options: {"include_usage": true}` is accepted only with streaming.
 
 Gemini receives system instructions and structured user/model turns; Groq receives the original structured roles. Normal provider STOP/length reasons are mapped rather than guessed. Missing usage is represented as null, not fabricated zero counts. Unsupported fields and roles return 400 with an OpenAI-shaped error envelope. The compatibility route preserves 401, 429 (including Retry-After), 502, 503 and 504 errors from tenant/gateway processing.
 
-Caching is intentionally disabled for this new endpoint so that multi-turn conversation requests cannot collide with the legacy single-prompt cache. The existing tenant chat endpoint continues to have isolated response caching. Token streaming, tools/function calling, structured outputs, multimodal messages, embeddings, full model-catalog parity and other OpenAI endpoints are not implemented in this milestone.
+Caching is intentionally disabled for this new endpoint so that multi-turn conversation requests cannot collide with the legacy single-prompt cache. The existing tenant chat endpoint continues to have isolated response caching. Tools/function calling, structured outputs, multimodal messages, embeddings, full model-catalog parity and other OpenAI endpoints are not implemented in this milestone.
 
 ## SDK example
 

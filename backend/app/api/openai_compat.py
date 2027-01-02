@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from app.api.chat import execute_chat
+from app.api.streaming import start_stream
 from app.schemas.openai_compat import (
     MODEL_ALIASES, AssistantMessage, CompletionChoice, CompletionRequest,
     CompletionResponse, CompletionUsage, ModelEntry, ModelList,
@@ -59,13 +60,17 @@ async def list_models(_tenant: TenantContext = Depends(require_tenant)):
     return ModelList(data=[ModelEntry(id=alias) for alias in MODEL_ALIASES])
 
 
-@router.post("/chat/completions", response_model=CompletionResponse)
+@router.post("/chat/completions", response_model=CompletionResponse,
+             responses={200: {"content": {"text/event-stream": {}}}})
 async def completion(
     body: CompletionRequest,
     request: Request,
     response: Response,
     tenant: TenantContext = Depends(require_tenant),
 ):
+    if body.stream:
+        return await start_stream(body.to_gateway(), request, tenant, compatibility=True,
+                                  include_usage=bool(body.stream_options and body.stream_options.include_usage))
     result = await execute_chat(body.to_gateway(), request, tenant)
     response.headers["X-Nexus-Provider"] = result.provider
     response.headers["X-Nexus-Fallback"] = str(result.fallback_used).lower()

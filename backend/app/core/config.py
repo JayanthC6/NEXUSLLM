@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     PROVIDER_ATTEMPT_TIMEOUT: float = Field(default=8.0, gt=0)
     GATEWAY_TIMEOUT: float = Field(default=20.0, gt=0)
 
+    # Native stream: total lifetime including routing and first content.
+    STREAM_TIMEOUT: float = Field(default=60.0, gt=0)
+
     # Redis configuration
     REDIS_URL: str = "redis://127.0.0.1:6389/0"
     CACHE_ENABLED: bool = True
